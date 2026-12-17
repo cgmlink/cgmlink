@@ -44,7 +44,9 @@ public class EndpointTests
                 DailyCarbTarget = 250,
                 DailyProteinTarget = 100,
                 DailyFatTarget = 70,
-                UseLinearIob = true
+                UseLinearIob = true,
+                InsulinSensitivityFactor = 2.5,
+                InsulinToCarbRatio = 12.0
             }
         };
 
@@ -66,6 +68,8 @@ public class EndpointTests
             Assert.That(response.DailyProteinTarget, Is.EqualTo(100));
             Assert.That(response.DailyFatTarget, Is.EqualTo(70));
             Assert.That(response.UseLinearIob, Is.True);
+            Assert.That(response.InsulinSensitivityFactor, Is.EqualTo(2.5));
+            Assert.That(response.InsulinToCarbRatio, Is.EqualTo(12.0));
         });
     }
 
@@ -100,6 +104,9 @@ public class EndpointTests
         Assert.Multiple(() =>
         {
             Assert.That(result.Result, Is.InstanceOf<Ok<UserSettingsResponse>>());
+            var response = ((Ok<UserSettingsResponse>)result.Result).Value;
+            Assert.That(response.InsulinSensitivityFactor, Is.Null);
+            Assert.That(response.InsulinToCarbRatio, Is.Null);
             _userRepositoryMock.Verify(repo => repo.UpdateAsync(It.Is<Data.Entities.User>(u => u.Settings != null), It.IsAny<CancellationToken>()), Times.Once);
         });
     }

@@ -4,6 +4,7 @@ using CgmLink.AspNetCore.Exceptions;
 using CgmLink.Data.Entities;
 using CgmLink.Data.Repository;
 using CgmLink.Identity.Authentication;
+using FluentValidation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -12,12 +13,19 @@ namespace CgmLink.Api.Endpoints.Settings.PatchUser;
 
 internal static class Endpoint
 {
-    internal static async Task<Results<NoContent, UnauthorizedHttpResult>> HandleAsync(
+    internal static async Task<Results<NoContent, UnauthorizedHttpResult, ValidationProblem>> HandleAsync(
         [FromServices] ICurrentUser currentUser,
         [FromServices] IRepository<Data.Entities.User> userRepository,
+        [FromServices] IValidator<UserSettingsPatchRequest> validator,
         [FromBody] UserSettingsPatchRequest request,
         CancellationToken cancellationToken)
     {
+        if (await validator.ValidateAsync(request, cancellationToken).ConfigureAwait(false) is
+            { IsValid: false } validation)
+        {
+            return TypedResults.ValidationProblem(validation.ToDictionary());
+        }
+
         var userId = currentUser.GetUserId();
 
         var user = await userRepository.FindOneAsync(s => s.Id == userId,
@@ -74,6 +82,16 @@ internal static class Endpoint
         if (request.UseLinearIob is not null)
         {
             user.Settings.UseLinearIob = request.UseLinearIob.Value;
+        }
+
+        if (request.InsulinSensitivityFactor is not null)
+        {
+            user.Settings.InsulinSensitivityFactor = request.InsulinSensitivityFactor.Value;
+        }
+
+        if (request.InsulinToCarbRatio is not null)
+        {
+            user.Settings.InsulinToCarbRatio = request.InsulinToCarbRatio.Value;
         }
 
         await userRepository.UpdateAsync(user, cancellationToken).ConfigureAwait(false);

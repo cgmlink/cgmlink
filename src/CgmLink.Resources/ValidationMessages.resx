@@ -273,4 +273,10 @@
   <data name="TreatmentRequiredWhenAllNull" xml:space="preserve">
     <value>TREATMENT_REQUIRED_WHEN_ALL_NULL</value>
   </data>
+  <data name="InsulinSensitivityFactorGreaterThanZero" xml:space="preserve">
+    <value>INSULIN_SENSITIVITY_FACTOR_GREATER_THAN_ZERO</value>
+  </data>
+  <data name="InsulinToCarbRatioGreaterThanZero" xml:space="preserve">
+    <value>INSULIN_TO_CARB_RATIO_GREATER_THAN_ZERO</value>
+  </data>
 </root>

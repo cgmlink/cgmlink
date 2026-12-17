@@ -46,6 +46,8 @@ internal static class Endpoint
             DailyProteinTarget = user.Settings.DailyProteinTarget,
             DailyFatTarget = user.Settings.DailyFatTarget,
             UseLinearIob = user.Settings.UseLinearIob,
+            InsulinSensitivityFactor = user.Settings.InsulinSensitivityFactor,
+            InsulinToCarbRatio = user.Settings.InsulinToCarbRatio,
         };
 
         return TypedResults.Ok(response);
