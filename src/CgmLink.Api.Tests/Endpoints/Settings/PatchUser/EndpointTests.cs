@@ -46,7 +46,9 @@ public class EndpointTests
             DailyCarbTarget = 250,
             DailyProteinTarget = 100,
             DailyFatTarget = 70,
-            UseLinearIob = true
+            UseLinearIob = true,
+            InsulinSensitivityFactor = 2.5,
+            InsulinToCarbRatio = 12.0
         };
 
         _currentUserMock.Setup(cu => cu.GetUserId()).Returns(userId);
@@ -71,6 +73,8 @@ public class EndpointTests
             Assert.That(user.Settings.DailyProteinTarget, Is.EqualTo(100));
             Assert.That(user.Settings.DailyFatTarget, Is.EqualTo(70));
             Assert.That(user.Settings.UseLinearIob, Is.True);
+            Assert.That(user.Settings.InsulinSensitivityFactor, Is.EqualTo(2.5));
+            Assert.That(user.Settings.InsulinToCarbRatio, Is.EqualTo(12.0));
         });
     }
 
@@ -120,5 +124,29 @@ public class EndpointTests
             Assert.That(result.Result, Is.InstanceOf<NoContent>());
             Assert.That(user.Settings, Is.Not.Null);
         });
+    }
+
+    [TestCase(0.0, 10.0)]
+    [TestCase(-1.5, 10.0)]
+    [TestCase(2.0, 0.0)]
+    [TestCase(2.0, -5.0)]
+    [TestCase(double.NaN, 10.0)]
+    [TestCase(2.0, double.PositiveInfinity)]
+    public async Task HandleAsync_With_NonPositive_Or_NonFinite_Ratios_Returns_ValidationProblem(
+        double insulinSensitivityFactor, double insulinToCarbRatio)
+    {
+        var request = new UserSettingsPatchRequest
+        {
+            InsulinSensitivityFactor = insulinSensitivityFactor,
+            InsulinToCarbRatio = insulinToCarbRatio
+        };
+
+        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, request,
+            CancellationToken.None);
+
+        Assert.That(result.Result, Is.InstanceOf<ValidationProblem>());
+        _userRepositoryMock.Verify(
+            repo => repo.UpdateAsync(It.IsAny<Data.Entities.User>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

@@ -33,4 +33,8 @@ public class UserSettings
     public int DailyFatTarget { get; set; } = 120;
 
     public bool UseLinearIob { get; set; } = false;
+
+    public double? InsulinSensitivityFactor { get; set; }
+
+    public double? InsulinToCarbRatio { get; set; }
 }

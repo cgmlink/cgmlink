@@ -16,4 +16,6 @@ public sealed class UserSettingsPatchRequest
     public int? DailyProteinTarget { get; init; }
     public int? DailyFatTarget { get; init; }
     public bool? UseLinearIob { get; init; }
+    public double? InsulinSensitivityFactor { get; init; }
+    public double? InsulinToCarbRatio { get; init; }
 }
