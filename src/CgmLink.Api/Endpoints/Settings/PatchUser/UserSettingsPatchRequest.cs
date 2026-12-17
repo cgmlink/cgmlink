@@ -8,6 +8,12 @@ public enum GlucoseUnitOfMeasurement
 
 public sealed class UserSettingsPatchRequest
 {
+    private double? _insulinSensitivityFactor;
+    private double? _insulinToCarbRatio;
+
+    internal bool HasInsulinSensitivityFactor { get; private set; }
+    internal bool HasInsulinToCarbRatio { get; private set; }
+
     public GlucoseUnitOfMeasurement? GlucoseUnitOfMeasurement { get; init; }
     public double? LowSugarThreshold { get; init; }
     public double? HighSugarThreshold { get; init; }
@@ -16,4 +22,24 @@ public sealed class UserSettingsPatchRequest
     public int? DailyProteinTarget { get; init; }
     public int? DailyFatTarget { get; init; }
     public bool? UseLinearIob { get; init; }
+
+    public double? InsulinSensitivityFactor
+    {
+        get => _insulinSensitivityFactor;
+        init
+        {
+            _insulinSensitivityFactor = value;
+            HasInsulinSensitivityFactor = true;
+        }
+    }
+
+    public double? InsulinToCarbRatio
+    {
+        get => _insulinToCarbRatio;
+        init
+        {
+            _insulinToCarbRatio = value;
+            HasInsulinToCarbRatio = true;
+        }
+    }
 }

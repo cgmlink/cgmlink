@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using CgmLink.AspNetCore.Exceptions;
@@ -12,12 +13,28 @@ namespace CgmLink.Api.Endpoints.Settings.PatchUser;
 
 internal static class Endpoint
 {
-    internal static async Task<Results<NoContent, UnauthorizedHttpResult>> HandleAsync(
+    internal static async Task<Results<NoContent, UnauthorizedHttpResult, ValidationProblem>> HandleAsync(
         [FromServices] ICurrentUser currentUser,
         [FromServices] IRepository<Data.Entities.User> userRepository,
         [FromBody] UserSettingsPatchRequest request,
         CancellationToken cancellationToken)
     {
+        var errors = new Dictionary<string, string[]>();
+        if (request.InsulinSensitivityFactor is { } isf && (!double.IsFinite(isf) || isf <= 0))
+        {
+            errors[nameof(request.InsulinSensitivityFactor)] = ["InsulinSensitivityFactor must be greater than 0."];
+        }
+
+        if (request.InsulinToCarbRatio is { } icr && (!double.IsFinite(icr) || icr <= 0))
+        {
+            errors[nameof(request.InsulinToCarbRatio)] = ["InsulinToCarbRatio must be greater than 0."];
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
         var userId = currentUser.GetUserId();
 
         var user = await userRepository.FindOneAsync(s => s.Id == userId,
@@ -74,6 +91,16 @@ internal static class Endpoint
         if (request.UseLinearIob is not null)
         {
             user.Settings.UseLinearIob = request.UseLinearIob.Value;
+        }
+
+        if (request.HasInsulinSensitivityFactor)
+        {
+            user.Settings.InsulinSensitivityFactor = request.InsulinSensitivityFactor;
+        }
+
+        if (request.HasInsulinToCarbRatio)
+        {
+            user.Settings.InsulinToCarbRatio = request.InsulinToCarbRatio;
         }
 
         await userRepository.UpdateAsync(user, cancellationToken).ConfigureAwait(false);
