@@ -4,8 +4,10 @@ using Microsoft.Extensions.Options;
 using System.Threading.Tasks;
 using CgmLink.Api.Endpoints.Insights.TotalNutrition;
 using CgmLink.Api.Endpoints.Insights.AverageNutrition;
+using CgmLink.Api.Endpoints.Insights.Insulin;
 using CgmLink.Api.Services;
 using CgmLink.Data.Entities;
+using CgmLink.Data.Enums;
 using CgmLink.Data.Repository;
 using CgmLink.Data.Tests;
 using Moq;
@@ -157,6 +159,148 @@ public sealed class InsightsServiceTests
         var response = await new InsightsService(repository.Object, Mock.Of<IRepository<Reading>>(), Options.Create(new MealGlucoseSettings())).GetAverageNutritionAsync(userId, from, from.AddDays(7));
 
         Assert.That(response, Is.EqualTo(new AverageNutritionResponse()));
+    }
+
+    [Test]
+    public async Task GetInsulinInsightsAsync_Sums_Basal_And_Bolus_Units_Within_Inclusive_Period_For_Current_User()
+    {
+        var userId = Guid.NewGuid();
+        var otherUserId = Guid.NewGuid();
+        var from = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
+        var to = from.AddDays(7);
+        var deleted = CreateInsulinTreatment(userId, from.AddDays(1), 50m, InsulinType.Bolus);
+        deleted.Deleted = to;
+        var repository = new Mock<IRepository<Treatment>>();
+        repository.Setup(r => r.GetAll(It.IsAny<FindOptions>())).Returns(new TestAsyncEnumerable<Treatment>([
+            CreateInsulinTreatment(userId, from, 4.5m, InsulinType.Bolus),
+            CreateInsulinTreatment(userId, from.AddDays(2), 6.0m, InsulinType.Bolus, insulinUserId: null),
+            CreateInsulinTreatment(userId, to, 18.0m, InsulinType.Basal),
+            CreateInsulinTreatment(userId, from.AddDays(3), 12.5m, InsulinType.Basal, insulinUserId: null),
+            CreateTreatment(userId, from.AddDays(1), 100m),
+            CreateInsulinTreatment(userId, from.AddTicks(-1), 20m, InsulinType.Bolus),
+            CreateInsulinTreatment(userId, to.AddTicks(1), 20m, InsulinType.Basal),
+            CreateInsulinTreatment(otherUserId, from.AddDays(1), 20m, InsulinType.Bolus),
+            CreateInsulinTreatment(userId, from.AddDays(1), 20m, InsulinType.Bolus, injectionUserId: otherUserId),
+            CreateInsulinTreatment(userId, from.AddDays(1), 20m, InsulinType.Basal, insulinUserId: otherUserId),
+            deleted,
+        ]));
+
+        var response = await new InsightsService(repository.Object, Mock.Of<IRepository<Reading>>(), Options.Create(new MealGlucoseSettings()))
+            .GetInsulinInsightsAsync(userId, from, to);
+
+        Assert.That(response, Is.EqualTo(new InsulinInsightsResponse
+        {
+            TotalBasalUnits = 30.5m,
+            TotalBolusUnits = 10.5m,
+        }));
+    }
+
+    [Test]
+    public async Task GetInsulinInsightsAsync_Returns_Zero_When_No_Treatments_Match()
+    {
+        var repository = new Mock<IRepository<Treatment>>();
+        repository.Setup(r => r.GetAll(It.IsAny<FindOptions>())).Returns(new TestAsyncEnumerable<Treatment>([]));
+        var to = DateTimeOffset.UtcNow;
+
+        var response = await new InsightsService(repository.Object, Mock.Of<IRepository<Reading>>(), Options.Create(new MealGlucoseSettings()))
+            .GetInsulinInsightsAsync(Guid.NewGuid(), to.AddDays(-7), to);
+
+        Assert.That(response, Is.EqualTo(new InsulinInsightsResponse()));
+    }
+
+    [Test]
+    public async Task GetInsulinToCarbRatioAsync_Averages_Carbs_Per_Bolus_Unit_For_Food_Treatments_With_Bolus_Insulin()
+    {
+        var userId = Guid.NewGuid();
+        var otherUserId = Guid.NewGuid();
+        var from = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
+        var to = from.AddDays(7);
+        var deleted = CreateFoodBolusTreatment(userId, from.AddDays(1), carbs: 100m, units: 1m, "meal");
+        deleted.Deleted = to;
+
+        var repository = new Mock<IRepository<Treatment>>();
+        repository.Setup(r => r.GetAll(It.IsAny<FindOptions>())).Returns(new TestAsyncEnumerable<Treatment>([
+            CreateFoodBolusTreatment(userId, from, carbs: 60m, units: 6m, "meal"),               // 10
+            CreateFoodBolusTreatment(userId, from.AddDays(2), carbs: 45m, units: 3m, "personal"), // 15
+            CreateFoodBolusTreatment(userId, to, carbs: 25m, units: 2m, "external", insulinUserId: null), // 12.5
+            CreateFoodTreatment(userId, from.AddDays(1), 400m, "meal"),                           // no injection
+            CreateInsulinTreatment(userId, from.AddDays(1), 5m, InsulinType.Bolus),               // no food
+            CreateFoodBolusTreatment(userId, from.AddDays(1), carbs: 50m, units: 5m, "meal", insulinType: InsulinType.Basal),
+            CreateFoodBolusTreatment(userId, from.AddDays(1), carbs: 50m, units: 0m, "meal"),     // zero units
+            CreateFoodBolusTreatment(userId, from.AddTicks(-1), carbs: 100m, units: 1m, "meal"),
+            CreateFoodBolusTreatment(userId, to.AddTicks(1), carbs: 100m, units: 1m, "meal"),
+            CreateFoodBolusTreatment(otherUserId, from.AddDays(1), carbs: 100m, units: 1m, "meal"),
+            deleted,
+        ]));
+
+        var ratio = await new InsightsService(repository.Object, Mock.Of<IRepository<Reading>>(), Options.Create(new MealGlucoseSettings()))
+            .GetInsulinToCarbRatioAsync(userId, from, to);
+
+        Assert.That(ratio, Is.EqualTo(12.5m));
+    }
+
+    [Test]
+    public async Task GetInsulinToCarbRatioAsync_Returns_Null_When_No_Treatments_Match()
+    {
+        var userId = Guid.NewGuid();
+        var from = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
+        var repository = new Mock<IRepository<Treatment>>();
+        repository.Setup(r => r.GetAll(It.IsAny<FindOptions>())).Returns(new TestAsyncEnumerable<Treatment>([
+            CreateFoodTreatment(userId, from, 400m, "meal"),
+            CreateInsulinTreatment(userId, from, 4m, InsulinType.Bolus),
+        ]));
+
+        var ratio = await new InsightsService(repository.Object, Mock.Of<IRepository<Reading>>(), Options.Create(new MealGlucoseSettings()))
+            .GetInsulinToCarbRatioAsync(userId, from, from.AddDays(7));
+
+        Assert.That(ratio, Is.Null);
+    }
+
+    private static Treatment CreateInsulinTreatment(
+        Guid userId, DateTimeOffset created, decimal units, InsulinType insulinType,
+        Guid? injectionUserId = null, Guid? insulinUserId = null)
+    {
+        var treatment = CreateTreatment(userId, created, 0m);
+        var insulin = new Insulin
+        {
+            UserId = insulinUserId,
+            Name = insulinType == InsulinType.Bolus ? "NovoRapid" : "Lantus",
+            Type = insulinType,
+        };
+        treatment.Injection = new Injection
+        {
+            UserId = injectionUserId ?? userId,
+            InsulinId = insulin.Id,
+            Insulin = insulin,
+            Units = units,
+            Created = created,
+        };
+        treatment.InjectionId = treatment.Injection.Id;
+        return treatment;
+    }
+
+    private static Treatment CreateFoodBolusTreatment(
+        Guid userId, DateTimeOffset created, decimal carbs, decimal units, string source,
+        InsulinType insulinType = InsulinType.Bolus, Guid? insulinUserId = null)
+    {
+        var treatment = CreateFoodTreatment(userId, created, carbs * 10m, source);
+        treatment.Carbs = carbs;
+        var insulin = new Insulin
+        {
+            UserId = insulinUserId ?? userId,
+            Name = insulinType == InsulinType.Bolus ? "NovoRapid" : "Lantus",
+            Type = insulinType,
+        };
+        treatment.Injection = new Injection
+        {
+            UserId = userId,
+            InsulinId = insulin.Id,
+            Insulin = insulin,
+            Units = units,
+            Created = created,
+        };
+        treatment.InjectionId = treatment.Injection.Id;
+        return treatment;
     }
 
     private static Treatment CreateFoodTreatment(Guid userId, DateTimeOffset created, decimal calories, string source)

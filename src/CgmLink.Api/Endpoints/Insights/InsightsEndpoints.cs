@@ -53,6 +53,16 @@ internal static class InsightsEndpoints
             .WithName("MealGlucoseInsight")
             .RequireAuthorization();
 
+        group.MapGet("/insulin", Insulin.Endpoint.HandleAsync)
+            .HasApiVersion(1.0)
+            .WithName("InsulinInsight")
+            .RequireAuthorization();
+
+        group.MapGet("/insulin-to-carb-ratio", InsulinToCarbRatio.Endpoint.HandleAsync)
+            .HasApiVersion(1.0)
+            .WithName("InsulinToCarbRatioInsight")
+            .RequireAuthorization();
+
         return endpoints;
     }
 }

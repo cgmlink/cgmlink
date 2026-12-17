@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CgmLink.Api.Endpoints.Insights.TotalNutrition;
 using CgmLink.Api.Endpoints.Insights.AverageNutrition;
+using CgmLink.Api.Endpoints.Insights.Insulin;
 using CgmLink.Api.Endpoints.Insights.MealGlucose;
 using CgmLink.Data.Entities;
 using CgmLink.Data.Enums;
@@ -72,6 +73,40 @@ public sealed class InsightsService : IInsightsService
             Protein = dailyNutrition.Average(day => day.Protein),
             Fat = dailyNutrition.Average(day => day.Fat),
         };
+    }
+
+    public async Task<InsulinInsightsResponse> GetInsulinInsightsAsync(
+        Guid userId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken = default)
+    {
+        var totals = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
+            .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= from && t.Created <= to)
+            .Where(t => t.Injection != null && t.Injection.UserId == userId &&
+                t.Injection.Insulin != null &&
+                (t.Injection.Insulin.UserId == null || t.Injection.Insulin.UserId == userId))
+            .GroupBy(t => t.Injection!.Insulin!.Type)
+            .Select(group => new { Type = group.Key, Units = group.Sum(t => t.Injection!.Units) })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return new InsulinInsightsResponse
+        {
+            TotalBasalUnits = totals.FirstOrDefault(x => x.Type == InsulinType.Basal)?.Units ?? 0m,
+            TotalBolusUnits = totals.FirstOrDefault(x => x.Type == InsulinType.Bolus)?.Units ?? 0m,
+        };
+    }
+
+    public async Task<decimal?> GetInsulinToCarbRatioAsync(
+        Guid userId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken = default)
+    {
+        var treatments = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
+            .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= from && t.Created <= to)
+            .Where(t => t.Meals.Any() || t.Ingredients.Any() || t.NutritionIngredients.Any())
+            .Where(t => t.Injection != null && t.Injection.UserId == userId && t.Injection.Units > 0 &&
+                t.Injection.Insulin != null && t.Injection.Insulin.Type == InsulinType.Bolus &&
+                (t.Injection.Insulin.UserId == null || t.Injection.Insulin.UserId == userId))
+            .Select(t => new { t.Carbs, t.Injection!.Units })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return treatments.Count == 0 ? null : treatments.Average(t => t.Carbs / t.Units);
     }
 
     public async Task<List<MealGlucoseResponse>> GetMealGlucoseAsync(
