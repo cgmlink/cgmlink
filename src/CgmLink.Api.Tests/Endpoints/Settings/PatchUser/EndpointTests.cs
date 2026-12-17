@@ -18,12 +18,14 @@ public class EndpointTests
 {
     private Mock<ICurrentUser> _currentUserMock;
     private Mock<IRepository<Data.Entities.User>> _userRepositoryMock;
+    private UserSettingsPatchRequest.Validator _validator;
 
     [SetUp]
     public void SetUp()
     {
         _currentUserMock = new Mock<ICurrentUser>();
         _userRepositoryMock = new Mock<IRepository<Data.Entities.User>>();
+        _validator = new UserSettingsPatchRequest.Validator();
     }
 
     [Test]
@@ -59,7 +61,7 @@ public class EndpointTests
             .Setup(repo => repo.UpdateAsync(It.IsAny<Data.Entities.User>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, request,
+        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _validator, request,
             CancellationToken.None);
 
         Assert.Multiple(() =>
@@ -90,7 +92,7 @@ public class EndpointTests
             .ReturnsAsync((Data.Entities.User)null);
 
         Assert.That(() =>
-                Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, request,
+                Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _validator, request,
                     CancellationToken.None),
             Throws.InstanceOf<UnauthorizedException>().With.Message.EqualTo("USER_NOT_LOGGED_IN"));
     }
@@ -116,7 +118,7 @@ public class EndpointTests
             .Setup(repo => repo.UpdateAsync(It.IsAny<Data.Entities.User>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, request,
+        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _validator, request,
             CancellationToken.None);
 
         Assert.Multiple(() =>
@@ -141,7 +143,7 @@ public class EndpointTests
             InsulinToCarbRatio = insulinToCarbRatio
         };
 
-        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, request,
+        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _validator, request,
             CancellationToken.None);
 
         Assert.That(result.Result, Is.InstanceOf<ValidationProblem>());

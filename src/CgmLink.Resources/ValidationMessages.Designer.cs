@@ -527,5 +527,23 @@ namespace CgmLink.Resources {
                 return ResourceManager.GetString("UomInvalidForNutritionProduct", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to INSULIN_SENSITIVITY_FACTOR_GREATER_THAN_ZERO.
+        /// </summary>
+        public static string InsulinSensitivityFactorGreaterThanZero {
+            get {
+                return ResourceManager.GetString("InsulinSensitivityFactorGreaterThanZero", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to INSULIN_TO_CARB_RATIO_GREATER_THAN_ZERO.
+        /// </summary>
+        public static string InsulinToCarbRatioGreaterThanZero {
+            get {
+                return ResourceManager.GetString("InsulinToCarbRatioGreaterThanZero", resourceCulture);
+            }
+        }
     }
 }
