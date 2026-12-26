@@ -100,6 +100,33 @@ internal sealed class NutritionCatalogTests
         _cache.Verify(cache => cache.SetAsync(It.IsAny<CachedProduct>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [TestCase(2, 1, 2)]
+    [TestCase(48, 0, 24)]
+    [TestCase(1, 24, 0)]
+    public async Task GetAsync_Applies_CacheExpiry_And_CleanupInterval_Bounds(
+        int expiryHours, int cleanupHours, int expectedLifetimeHours)
+    {
+        var catalog = new NutritionCatalog(
+            _source.Object,
+            _cache.Object,
+            Options.Create(new NutritionOptions
+            {
+                CacheExpiry = TimeSpan.FromHours(expiryHours),
+                CacheCleanupInterval = TimeSpan.FromHours(cleanupHours),
+            }));
+        _source.Setup(source => source.GetAsync("1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SourceProduct("fresh"));
+        CachedProduct stored = null!;
+        _cache.Setup(cache => cache.SetAsync(It.IsAny<CachedProduct>(), It.IsAny<CancellationToken>()))
+            .Callback<CachedProduct, CancellationToken>((product, _) => stored = product);
+
+        var before = DateTimeOffset.UtcNow;
+        await catalog.GetAsync("1");
+
+        Assert.That(stored.ExpiresAt,
+            Is.InRange(before.AddHours(expectedLifetimeHours), DateTimeOffset.UtcNow.AddHours(expectedLifetimeHours)));
+    }
+
     [Test]
     public async Task GetByBarcodeAsync_Uses_Cache_Before_Provider()
     {
