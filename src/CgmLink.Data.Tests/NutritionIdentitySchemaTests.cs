@@ -58,12 +58,43 @@ internal sealed class NutritionIdentitySchemaTests
         Assert.Multiple(() =>
         {
             Assert.That(entity.GetTableName(), Is.EqualTo("meal_nutrition_ingredients"));
+            Assert.That(entity.GetProperties().Select(property => property.Name),
+                Is.EquivalentTo(new[]
+                {
+                    nameof(MealNutritionIngredient.Id),
+                    nameof(MealNutritionIngredient.MealId),
+                    nameof(MealNutritionIngredient.NutritionIngredientId),
+                    nameof(MealNutritionIngredient.ServingId),
+                    nameof(MealNutritionIngredient.Quantity),
+                    nameof(MealNutritionIngredient.Created),
+                }));
             Assert.That(foreignKeys.Select(key => key.PrincipalEntityType.ClrType),
                 Is.EquivalentTo(new[] { typeof(Meal), typeof(NutritionIngredient), typeof(NutritionServing) }));
             Assert.That(foreignKeys.All(key => key.IsRequired), Is.True);
             Assert.That(foreignKeys.Single(key => key.PrincipalEntityType.ClrType == typeof(NutritionServing)).DeleteBehavior,
                 Is.EqualTo(DeleteBehavior.NoAction));
             Assert.That(meal.FindNavigation(nameof(Meal.NutritionIngredients))!.TargetEntityType, Is.EqualTo(entity));
+        });
+    }
+
+    [Test]
+    public void TreatmentNutritionIngredient_Stores_Only_Link_And_Quantity_Data()
+    {
+        var entity = _dbContext.Model.FindEntityType(typeof(TreatmentNutritionIngredient))!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(entity.GetTableName(), Is.EqualTo("treatment_nutrition_ingredients"));
+            Assert.That(entity.GetProperties().Select(property => property.Name),
+                Is.EquivalentTo(new[]
+                {
+                    nameof(TreatmentNutritionIngredient.Id),
+                    nameof(TreatmentNutritionIngredient.TreatmentId),
+                    nameof(TreatmentNutritionIngredient.NutritionIngredientId),
+                    nameof(TreatmentNutritionIngredient.ServingId),
+                    nameof(TreatmentNutritionIngredient.Quantity),
+                    nameof(TreatmentNutritionIngredient.Created),
+                }));
         });
     }
 

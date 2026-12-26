@@ -66,7 +66,21 @@ jobs:
       - name: Build
         run: dotnet build src/cgm-link.sln -c Release --no-restore
       - name: Test
-        run: dotnet test src/cgm-link.sln -c Release --no-build --logger "trx;LogFilePrefix=UnitTestResults" --collect:"XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+        run: dotnet test src/cgm-link.sln -c Release --no-build --filter "FullyQualifiedName!~CgmLink.IntegrationTests" --logger "trx;LogFilePrefix=UnitTestResults" --collect:"XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
       - name: Upload Sonar analysis and coverage
         if: env.SONAR_TOKEN != ''
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Restore dependencies
+        run: dotnet restore src/CgmLink.IntegrationTests/CgmLink.IntegrationTests.csproj
+      - name: Run integration tests
+        run: dotnet test src/CgmLink.IntegrationTests/CgmLink.IntegrationTests.csproj -c Release --no-restore --logger "trx;LogFilePrefix=IntegrationTestResults"
