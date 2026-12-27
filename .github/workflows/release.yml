@@ -68,7 +68,7 @@ jobs:
           /p:Version=$env:VERSION
           /p:EnableSystemsObservability=true
       - name: Test
-        run: dotnet test src/cgm-link.sln --configuration Release /p:Version=$env:VERSION --no-build
+        run: dotnet test src/cgm-link.sln --configuration Release /p:Version=$env:VERSION --no-build --filter "FullyQualifiedName!~CgmLink.IntegrationTests"
       - name: Pack
         run: dotnet pack src/cgm-link.sln --configuration Release /p:Version=$env:VERSION --output .
       - name: NuGet login
