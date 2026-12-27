@@ -23,9 +23,16 @@ internal sealed class NutritionCatalog : INutritionCatalog
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         ArgumentNullException.ThrowIfNull(options);
-        _cacheLifetime = options.Value.CacheExpiry <= MaximumCacheLifetime
+        var cleanupInterval = options.Value.CacheCleanupInterval > TimeSpan.Zero
+            ? options.Value.CacheCleanupInterval
+            : TimeSpan.Zero;
+        // Keep physical retention (expiry + cleanup sweep) within the 24h provider limit.
+        var maxLifetime = cleanupInterval < MaximumCacheLifetime
+            ? MaximumCacheLifetime - cleanupInterval
+            : TimeSpan.Zero;
+        _cacheLifetime = options.Value.CacheExpiry <= maxLifetime
             ? options.Value.CacheExpiry
-            : MaximumCacheLifetime;
+            : maxLifetime;
     }
 
     public Task<IReadOnlyCollection<NutritionProduct>> SearchAsync(

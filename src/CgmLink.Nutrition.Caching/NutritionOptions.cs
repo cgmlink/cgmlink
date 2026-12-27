@@ -12,7 +12,7 @@ public sealed class NutritionOptions
     public string CacheConnectionString { get; init; } = "";
 
     [Required]
-    public TimeSpan CacheExpiry { get; init; } = TimeSpan.FromHours(24);
+    public TimeSpan CacheExpiry { get; init; } = TimeSpan.FromHours(23);
 
     [Required]
     public TimeSpan CacheCleanupInterval { get; init; } = TimeSpan.FromHours(1);

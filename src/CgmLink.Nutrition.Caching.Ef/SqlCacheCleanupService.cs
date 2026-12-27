@@ -53,7 +53,10 @@ internal partial class SqlCacheCleanupService : IHostedService, IDisposable
     {
         StartingCacheCleanupService();
 
-        _timer = new Timer(DoWork, cancellationToken, TimeSpan.FromMinutes(5), _options.CacheCleanupInterval);
+        var initialDelay = _options.CacheCleanupInterval < TimeSpan.FromMinutes(5)
+            ? _options.CacheCleanupInterval
+            : TimeSpan.FromMinutes(5);
+        _timer = new Timer(DoWork, cancellationToken, initialDelay, _options.CacheCleanupInterval);
 
         return Task.CompletedTask;
     }
@@ -90,7 +93,8 @@ internal partial class SqlCacheCleanupService : IHostedService, IDisposable
         using (var scope = _scopeFactory.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<NutritionCacheDbContext>();
-            await db.NutritionProducts.Where(e => e.ExpiresAt < DateTimeOffset.UtcNow).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+            var now = DateTimeOffset.UtcNow;
+            await db.NutritionProducts.Where(e => e.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 

@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="CgmLink.Api.Tests" />
+    <InternalsVisibleTo Include="CgmLink.IntegrationTests" />
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
 

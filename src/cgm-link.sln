@@ -51,6 +51,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CgmLink.Nutrition.FatSecret
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CgmLink.Nutrition.Source", "CgmLink.Nutrition.Source\CgmLink.Nutrition.Source.csproj", "{3A4E41DC-8160-4132-B96F-0A8A36AF674E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CgmLink.IntegrationTests", "CgmLink.IntegrationTests\CgmLink.IntegrationTests.csproj", "{20922C06-5445-46D5-9504-21A1E3B2F350}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -337,6 +339,18 @@ Global
 		{3A4E41DC-8160-4132-B96F-0A8A36AF674E}.Release|x64.Build.0 = Release|Any CPU
 		{3A4E41DC-8160-4132-B96F-0A8A36AF674E}.Release|x86.ActiveCfg = Release|Any CPU
 		{3A4E41DC-8160-4132-B96F-0A8A36AF674E}.Release|x86.Build.0 = Release|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Debug|x64.Build.0 = Debug|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Debug|x86.Build.0 = Debug|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Release|Any CPU.Build.0 = Release|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Release|x64.ActiveCfg = Release|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Release|x64.Build.0 = Release|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Release|x86.ActiveCfg = Release|Any CPU
+		{20922C06-5445-46D5-9504-21A1E3B2F350}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
