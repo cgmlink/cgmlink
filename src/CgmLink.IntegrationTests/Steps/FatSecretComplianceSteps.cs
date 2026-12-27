@@ -140,7 +140,7 @@ internal sealed class FatSecretComplianceSteps
     }
 
     [Given(@"an unexpired product ""(.*)"" with serving ""(.*)"" exists in the nutrition cache database")]
-    public async Task GivenUnexpiredProductExistsInCache(string productId, string servingId)
+    public static async Task GivenUnexpiredProductExistsInCache(string productId, string servingId)
     {
         using var scope = _factory.Services.CreateScope();
         var cacheDb = scope.ServiceProvider.GetRequiredService<NutritionCacheDbContext>();
@@ -184,32 +184,38 @@ internal sealed class FatSecretComplianceSteps
     }
 
     [When(@"I look up external ingredient ""(.*)"" twice")]
-    public async Task WhenILookUpExternalIngredientTwice(string productId)
+    public static async Task WhenILookUpExternalIngredientTwice(string productId)
     {
         using var first = await GetOkJsonAsync($"/api/v1/ingredients/{productId}?type=External");
         using var second = await GetOkJsonAsync($"/api/v1/ingredients/{productId}?type=External");
-        Assert.That(first.RootElement.GetProperty("name").GetString(), Is.EqualTo("Whole Grain Cheerios"));
-        Assert.That(second.RootElement.GetProperty("name").GetString(), Is.EqualTo("Whole Grain Cheerios"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(first.RootElement.GetProperty("name").GetString(), Is.EqualTo("Whole Grain Cheerios"));
+            Assert.That(second.RootElement.GetProperty("name").GetString(), Is.EqualTo("Whole Grain Cheerios"));
+        }
     }
 
     [When(@"I look up external ingredient ""(.*)"" again")]
-    public async Task WhenILookUpExternalIngredientAgain(string productId)
+    public static async Task WhenILookUpExternalIngredientAgain(string productId)
     {
         using var refreshed = await GetOkJsonAsync($"/api/v1/ingredients/{productId}?type=External");
         Assert.That(refreshed.RootElement.GetProperty("name").GetString(), Is.EqualTo("Whole Grain Cheerios"));
     }
 
     [When(@"I look up external ingredient by barcode ""(.*)"" twice")]
-    public async Task WhenILookUpExternalIngredientByBarcodeTwice(string barcode)
+    public static async Task WhenILookUpExternalIngredientByBarcodeTwice(string barcode)
     {
         using var first = await GetOkJsonAsync($"/api/v1/ingredients/barcode/{barcode}");
         using var second = await GetOkJsonAsync($"/api/v1/ingredients/barcode/{barcode}");
-        Assert.That(first.RootElement.GetProperty("productId").GetString(), Is.EqualTo("fs-200"));
-        Assert.That(second.RootElement.GetProperty("productId").GetString(), Is.EqualTo("fs-200"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(first.RootElement.GetProperty("productId").GetString(), Is.EqualTo("fs-200"));
+            Assert.That(second.RootElement.GetProperty("productId").GetString(), Is.EqualTo("fs-200"));
+        }
     }
 
     [When(@"I create a meal ""(.*)"" with external product ""(.*)"" serving ""(.*)"" and quantity (.*)")]
-    public async Task WhenICreateAMealWithExternalProduct(string mealName, string productId, string servingId, decimal quantity)
+    public static async Task WhenICreateAMealWithExternalProduct(string mealName, string productId, string servingId, decimal quantity)
     {
         var response = await _client.PostAsJsonAsync("/api/v1/meals", new NewMealRequest
         {
@@ -229,7 +235,7 @@ internal sealed class FatSecretComplianceSteps
     }
 
     [When(@"the cache expires and the cleanup service runs")]
-    public async Task WhenTheCacheExpiresAndCleanupRuns()
+    public static async Task WhenTheCacheExpiresAndCleanupRuns()
     {
         var cleanedUp = await WaitUntilAsync(async () =>
         {
@@ -249,7 +255,7 @@ internal sealed class FatSecretComplianceSteps
     }
 
     [Then(@"the nutrition cache database contains (.*) products")]
-    public async Task ThenTheNutritionCacheContainsCount(int expectedCount)
+    public static async Task ThenTheNutritionCacheContainsCount(int expectedCount)
     {
         using var scope = _factory.Services.CreateScope();
         var cacheDb = scope.ServiceProvider.GetRequiredService<NutritionCacheDbContext>();
@@ -257,19 +263,19 @@ internal sealed class FatSecretComplianceSteps
     }
 
     [Then(@"FatSecret was called (.*) times? for product lookup")]
-    public void ThenFatSecretWasCalledForProductLookup(int expectedCalls)
+    public static void ThenFatSecretWasCalledForProductLookup(int expectedCalls)
     {
         Assert.That(_fatSecret.CountRequests("/rest/food/v5"), Is.EqualTo(expectedCalls));
     }
 
     [Then(@"FatSecret was called (.*) times? for barcode lookup")]
-    public void ThenFatSecretWasCalledForBarcodeLookup(int expectedCalls)
+    public static void ThenFatSecretWasCalledForBarcodeLookup(int expectedCalls)
     {
         Assert.That(_fatSecret.CountRequests("/rest/food/barcode/find-by-id/v2"), Is.EqualTo(expectedCalls));
     }
 
     [Then(@"the primary database stores only identity ""(.*)"" / ""(.*)"" / ""(.*)"" and aggregated meal totals (.*) calories, (.*) carbs, (.*) protein, (.*) fat")]
-    public async Task ThenPrimaryDbStoresOnlyIdentityAndAggregatedTotals(
+    public static async Task ThenPrimaryDbStoresOnlyIdentityAndAggregatedTotals(
         string source, string productId, string servingId,
         decimal calories, decimal carbs, decimal protein, decimal fat)
     {
@@ -282,7 +288,7 @@ internal sealed class FatSecretComplianceSteps
             .Include(m => m.NutritionIngredients)
             .SingleAsync();
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(nutritionIngredient.Source, Is.EqualTo(source));
             Assert.That(nutritionIngredient.ProductId, Is.EqualTo(productId));
@@ -291,11 +297,11 @@ internal sealed class FatSecretComplianceSteps
             Assert.That(meal.Carbs, Is.EqualTo(carbs));
             Assert.That(meal.Protein, Is.EqualTo(protein));
             Assert.That(meal.Fat, Is.EqualTo(fat));
-        });
+        }
     }
 
     [Then(@"the nutrition cache database contains products ""(.*)"", ""(.*)"", ""(.*)""")]
-    public async Task ThenCacheDbContainsProducts(string p1, string p2, string p3)
+    public static async Task ThenCacheDbContainsProducts(string p1, string p2, string p3)
     {
         using var scope = _factory.Services.CreateScope();
         var cacheDb = scope.ServiceProvider.GetRequiredService<NutritionCacheDbContext>();
@@ -304,32 +310,32 @@ internal sealed class FatSecretComplianceSteps
     }
 
     [Then(@"the nutrition cache database contains only product ""(.*)"" and serving ""(.*)""")]
-    public async Task ThenCacheDbContainsOnlyProductAndServing(string productId, string servingId)
+    public static async Task ThenCacheDbContainsOnlyProductAndServing(string productId, string servingId)
     {
         using var scope = _factory.Services.CreateScope();
         var cacheDb = scope.ServiceProvider.GetRequiredService<NutritionCacheDbContext>();
         var remainingProducts = await cacheDb.NutritionProducts.Select(p => p.ProductId).ToListAsync();
         var remainingServings = await cacheDb.NutritionServings.Select(s => s.ServingId).ToListAsync();
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(remainingProducts, Is.EqualTo(new[] { productId }));
             Assert.That(remainingServings, Is.EqualTo(new[] { servingId }));
-        });
+        }
     }
 
     [Then(@"the primary database still contains (.*) nutrition ingredient and (.*) meal")]
-    public async Task ThenPrimaryDbStillContains(int ingredientCount, int mealCount)
+    public static async Task ThenPrimaryDbStillContains(int ingredientCount, int mealCount)
     {
         using var scope = _factory.Services.CreateScope();
         var primaryDb = scope.ServiceProvider.GetRequiredService<CgmLinkDbContext>();
         var actualIngredients = await primaryDb.NutritionIngredients.CountAsync();
         var actualMeals = await primaryDb.Meals.CountAsync();
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(actualIngredients, Is.EqualTo(ingredientCount));
             Assert.That(actualMeals, Is.EqualTo(mealCount));
-        });
+        }
     }
 
     private static async Task<JsonDocument> GetOkJsonAsync(string uri)

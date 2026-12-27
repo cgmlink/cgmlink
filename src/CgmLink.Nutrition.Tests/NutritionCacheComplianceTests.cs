@@ -13,6 +13,9 @@ namespace CgmLink.Nutrition.Tests;
 [TestFixture]
 internal sealed class NutritionCacheComplianceTests
 {
+    private static readonly string[] ExpectedRemainingProducts = ["keep-1"];
+    private static readonly string[] ExpectedRemainingServings = ["s-keep"];
+
     [Test]
     public async Task SqlCacheCleanupService_Deletes_Expired_Products_And_Cascades_Servings()
     {
@@ -61,11 +64,11 @@ internal sealed class NutritionCacheComplianceTests
         var verifyDb = verifyScope.ServiceProvider.GetRequiredService<NutritionCacheDbContext>();
         var remainingProducts = await verifyDb.NutritionProducts.Select(p => p.ProductId).ToListAsync();
         var remainingServings = await verifyDb.NutritionServings.Select(s => s.ServingId).ToListAsync();
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
-            Assert.That(remainingProducts, Is.EqualTo(new[] { "keep-1" }));
-            Assert.That(remainingServings, Is.EqualTo(new[] { "s-keep" }));
-        });
+            Assert.That(remainingProducts, Is.EqualTo(ExpectedRemainingProducts));
+            Assert.That(remainingServings, Is.EqualTo(ExpectedRemainingServings));
+        }
     }
 
     [TestCase(1)]
@@ -78,8 +81,11 @@ internal sealed class NutritionCacheComplianceTests
             NullLogger<SqlCacheCleanupService>.Instance,
             Options.Create(new NutritionOptions { CacheCleanupInterval = TimeSpan.FromMinutes(intervalMinutes) }));
 
-        await cleanup.StartAsync(CancellationToken.None);
-        await cleanup.StopAsync(CancellationToken.None);
+        await Assert.DoesNotThrowAsync(async () =>
+        {
+            await cleanup.StartAsync(CancellationToken.None);
+            await cleanup.StopAsync(CancellationToken.None);
+        });
     }
 
     [Test]
@@ -94,7 +100,7 @@ internal sealed class NutritionCacheComplianceTests
         var servingEntity = db.Model.FindEntityType(typeof(CachedServing))!;
         var servingFk = servingEntity.GetForeignKeys().Single();
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(productEntity.GetProperties().Select(p => p.Name), Is.EquivalentTo(new[]
             {
@@ -119,7 +125,7 @@ internal sealed class NutritionCacheComplianceTests
                 nameof(CachedServing.Fat),
             }));
             Assert.That(servingFk.DeleteBehavior, Is.EqualTo(DeleteBehavior.Cascade));
-        });
+        }
     }
 
     // SQLite cannot translate DateTimeOffset comparisons in ExecuteDeleteAsync without a numeric converter.

@@ -81,11 +81,11 @@ internal sealed class NutritionCatalogTests
         var before = DateTimeOffset.UtcNow;
         var product = await _catalog.GetByBarcodeAsync("123");
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(product!.Name, Is.EqualTo("fresh"));
             Assert.That(stored!.ExpiresAt, Is.InRange(before.AddHours(23), DateTimeOffset.UtcNow.AddHours(23)));
-        });
+        }
     }
 
     [Test]

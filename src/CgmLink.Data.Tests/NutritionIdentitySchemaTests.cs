@@ -82,7 +82,7 @@ internal sealed class NutritionIdentitySchemaTests
     {
         var entity = _dbContext.Model.FindEntityType(typeof(TreatmentNutritionIngredient))!;
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(entity.GetTableName(), Is.EqualTo("treatment_nutrition_ingredients"));
             Assert.That(entity.GetProperties().Select(property => property.Name),
@@ -95,7 +95,7 @@ internal sealed class NutritionIdentitySchemaTests
                     nameof(TreatmentNutritionIngredient.Quantity),
                     nameof(TreatmentNutritionIngredient.Created),
                 }));
-        });
+        }
     }
 
     [Test]
