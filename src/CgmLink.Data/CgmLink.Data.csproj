@@ -9,6 +9,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="CgmLink.Data.Tests"/>
+        <InternalsVisibleTo Include="CgmLink.IntegrationTests"/>
     </ItemGroup>
 
     <ItemGroup>

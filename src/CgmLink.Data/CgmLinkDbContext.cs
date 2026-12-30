@@ -26,8 +26,30 @@ public class CgmLinkDbContext : DbContext
     public DbSet<TreatmentMeal> TreatmentMeals { get; set; }
     public DbSet<TreatmentIngredient> TreatmentIngredients { get; set; }
     public DbSet<TreatmentNutritionIngredient> TreatmentNutritionIngredients { get; set; }
+    public DbSet<DailyInsight> DailyInsights { get; set; }
 
     public CgmLinkDbContext(DbContextOptions<CgmLinkDbContext> options) : base(options)
     {
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<DailyInsight>(entity =>
+        {
+            entity.HasIndex(d => new { d.UserId, d.DateUtc }).IsUnique();
+            entity.HasOne(d => d.User)
+                .WithMany()
+                .HasForeignKey(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.Property(d => d.TotalCalories).HasPrecision(18, 2);
+            entity.Property(d => d.TotalCarbs).HasPrecision(18, 2);
+            entity.Property(d => d.TotalProtein).HasPrecision(18, 2);
+            entity.Property(d => d.TotalFat).HasPrecision(18, 2);
+            entity.Property(d => d.TotalBasalUnits).HasPrecision(18, 2);
+            entity.Property(d => d.TotalBolusUnits).HasPrecision(18, 2);
+            entity.Property(d => d.IcrRatioSum).HasPrecision(18, 6);
+        });
     }
 }

@@ -22,6 +22,7 @@ internal sealed class AverageGlucoseEndpointTests
     private Mock<IValidator<AverageGlucoseRequest>> _validatorMock;
     private Mock<ICurrentUser> _currentUserMock;
     private Mock<IRepository<Reading>> _repositoryMock;
+    private Mock<IRepository<DailyInsight>> _dailyInsightsMock;
 
     [SetUp]
     public void SetUp()
@@ -29,6 +30,9 @@ internal sealed class AverageGlucoseEndpointTests
         _validatorMock = new Mock<IValidator<AverageGlucoseRequest>>();
         _currentUserMock = new Mock<ICurrentUser>();
         _repositoryMock = new Mock<IRepository<Reading>>();
+        _dailyInsightsMock = new Mock<IRepository<DailyInsight>>();
+        _dailyInsightsMock.Setup(r => r.GetAll(It.IsAny<FindOptions>()))
+            .Returns(Enumerable.Empty<DailyInsight>().AsQueryable());
     }
 
     [Test]
@@ -54,7 +58,7 @@ internal sealed class AverageGlucoseEndpointTests
             .Setup(v => v.ValidateAsync(request, CancellationToken.None))
             .ReturnsAsync(new ValidationResult());
 
-        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object);
+        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object);
 
         Assert.Multiple(() =>
         {
@@ -71,7 +75,7 @@ internal sealed class AverageGlucoseEndpointTests
             .Setup(v => v.ValidateAsync(request, CancellationToken.None))
             .ReturnsAsync(new ValidationResult(new[] { new ValidationFailure("From", "From date is required") }));
 
-        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object);
+        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object);
 
         Assert.That(result.Result, Is.InstanceOf<ValidationProblem>());
     }
@@ -92,7 +96,7 @@ internal sealed class AverageGlucoseEndpointTests
             .Setup(v => v.ValidateAsync(request, CancellationToken.None))
             .ReturnsAsync(new ValidationResult());
 
-        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object);
+        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object);
 
         Assert.Multiple(() =>
         {
@@ -113,7 +117,7 @@ internal sealed class AverageGlucoseEndpointTests
             To = DateTimeOffset.UtcNow
         };
 
-        Assert.That(() => Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object), Throws.InstanceOf<UnauthorizedException>());
+        Assert.That(() => Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object), Throws.InstanceOf<UnauthorizedException>());
     }
 
     [Test]
@@ -135,7 +139,7 @@ internal sealed class AverageGlucoseEndpointTests
             .Setup(v => v.ValidateAsync(request, CancellationToken.None))
             .ReturnsAsync(new ValidationResult());
 
-        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object);
+        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object);
 
         Assert.Multiple(() =>
         {

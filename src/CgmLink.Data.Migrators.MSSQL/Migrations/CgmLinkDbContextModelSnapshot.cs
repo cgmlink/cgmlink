@@ -16,7 +16,7 @@ partial class CgmLinkDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217110225_AddInsulinSensitivityAndCarbRatioSettings";
+    public override string LastMigrationId => "20261230192000_AddDailyInsights";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -46,6 +46,110 @@ partial class CgmLinkDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("PatientId");
 
                 b.ToTable("alarm_rule");
+            });
+
+        modelBuilder.Entity("CgmLink.Data.Entities.DailyInsight", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("AggregatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateOnly>("DateUtc")
+                    .HasColumnType("date");
+
+                b.Property<bool>("EndsHypo")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("EndsInRange")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("HasFoodTreatment")
+                    .HasColumnType("bit");
+
+                b.Property<string>("HourlyBucketsJson")
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<int>("HypoEventCount")
+                    .HasColumnType("int");
+
+                b.Property<decimal>("IcrRatioSum")
+                    .HasPrecision(18, 6)
+                    .HasColumnType("decimal(18,6)");
+
+                b.Property<int>("IcrTreatmentCount")
+                    .HasColumnType("int");
+
+                b.Property<int>("LeadingInRangeMinutes")
+                    .HasColumnType("int");
+
+                b.Property<int>("LongestInRangeStreakMinutes")
+                    .HasColumnType("int");
+
+                b.Property<double>("M2")
+                    .HasColumnType("float");
+
+                b.Property<int>("MinutesHigh")
+                    .HasColumnType("int");
+
+                b.Property<int>("MinutesInRange")
+                    .HasColumnType("int");
+
+                b.Property<int>("MinutesLow")
+                    .HasColumnType("int");
+
+                b.Property<int>("MinutesVeryHigh")
+                    .HasColumnType("int");
+
+                b.Property<int>("ReadingCount")
+                    .HasColumnType("int");
+
+                b.Property<bool>("StartsHypo")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("StartsInRange")
+                    .HasColumnType("bit");
+
+                b.Property<double>("SumGlucose")
+                    .HasColumnType("float");
+
+                b.Property<decimal>("TotalBasalUnits")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("TotalBolusUnits")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("TotalCalories")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("TotalCarbs")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("TotalFat")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<decimal>("TotalProtein")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("decimal(18,2)");
+
+                b.Property<int>("TrailingInRangeMinutes")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId", "DateUtc")
+                    .IsUnique();
+
+                b.ToTable("daily_insights");
             });
 
         modelBuilder.Entity("CgmLink.Data.Entities.Ingredient", b =>
@@ -662,6 +766,17 @@ partial class CgmLinkDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Patient");
+            });
+
+        modelBuilder.Entity("CgmLink.Data.Entities.DailyInsight", b =>
+            {
+                b.HasOne("CgmLink.Data.Entities.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
             });
 
         modelBuilder.Entity("CgmLink.Data.Entities.Ingredient", b =>

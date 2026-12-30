@@ -1,6 +1,8 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using CgmLink.AspNetCore.Exceptions;
+using CgmLink.Data;
 using CgmLink.Data.Entities;
 using CgmLink.Data.Repository;
 using CgmLink.Identity.Authentication;
@@ -8,6 +10,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace CgmLink.Api.Endpoints.Settings.PatchUser;
 
@@ -16,6 +19,8 @@ internal static class Endpoint
     internal static async Task<Results<NoContent, UnauthorizedHttpResult, ValidationProblem>> HandleAsync(
         [FromServices] ICurrentUser currentUser,
         [FromServices] IRepository<Data.Entities.User> userRepository,
+        [FromServices] IRepository<DailyInsight> dailyInsightsRepository,
+        [FromServices] IOptions<DataServiceOptions> dataServiceOptions,
         [FromServices] IValidator<UserSettingsPatchRequest> validator,
         [FromBody] UserSettingsPatchRequest request,
         CancellationToken cancellationToken)
@@ -49,13 +54,17 @@ internal static class Endpoint
                 (Data.Enums.GlucoseUnitOfMeasurement)request.GlucoseUnitOfMeasurement.Value;
         }
 
+        var thresholdsChanged = false;
+
         if (request.LowSugarThreshold is not null)
         {
+            thresholdsChanged |= user.Settings.LowSugarThreshold != request.LowSugarThreshold.Value;
             user.Settings.LowSugarThreshold = request.LowSugarThreshold.Value;
         }
 
         if (request.HighSugarThreshold is not null)
         {
+            thresholdsChanged |= user.Settings.HighSugarThreshold != request.HighSugarThreshold.Value;
             user.Settings.HighSugarThreshold = request.HighSugarThreshold.Value;
         }
 
@@ -95,6 +104,14 @@ internal static class Endpoint
         }
 
         await userRepository.UpdateAsync(user, cancellationToken).ConfigureAwait(false);
+
+        if (thresholdsChanged)
+        {
+            var cutoffDate = DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(-dataServiceOptions.Value.DataAggregationAge));
+            await dailyInsightsRepository.DeleteManyAsync(
+                d => d.UserId == userId && d.DateUtc >= cutoffDate,
+                cancellationToken).ConfigureAwait(false);
+        }
 
         return TypedResults.NoContent();
     }

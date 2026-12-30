@@ -21,6 +21,7 @@ internal sealed class GlucoseVariabilityEndpointTests
     private Mock<IValidator<GlucoseVariabilityRequest>> _validatorMock;
     private Mock<ICurrentUser> _currentUserMock;
     private Mock<IRepository<Reading>> _repositoryMock;
+    private Mock<IRepository<DailyInsight>> _dailyInsightsMock;
     private CancellationToken _cancellationToken;
 
     [SetUp]
@@ -29,6 +30,9 @@ internal sealed class GlucoseVariabilityEndpointTests
         _validatorMock = new Mock<IValidator<GlucoseVariabilityRequest>>();
         _currentUserMock = new Mock<ICurrentUser>();
         _repositoryMock = new Mock<IRepository<Reading>>();
+        _dailyInsightsMock = new Mock<IRepository<DailyInsight>>();
+        _dailyInsightsMock.Setup(r => r.GetAll(It.IsAny<FindOptions>()))
+            .Returns(Enumerable.Empty<DailyInsight>().AsQueryable());
         _cancellationToken = CancellationToken.None;
     }
 
@@ -45,7 +49,7 @@ internal sealed class GlucoseVariabilityEndpointTests
         _repositoryMock.Setup(x => x.FromSqlRaw<Endpoint.VarianceStats>(It.IsAny<string>(), It.IsAny<FindOptions>(), userId, request.From, request.To))
             .Returns(stats.AsQueryable());
 
-        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _cancellationToken);
+        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object, _cancellationToken);
 
         Assert.That(result.Result, Is.InstanceOf<Ok<GlucoseVariabilityResponse>>());
         var okResult = (Ok<GlucoseVariabilityResponse>)result.Result;
@@ -65,7 +69,7 @@ internal sealed class GlucoseVariabilityEndpointTests
         _repositoryMock.Setup(x => x.FromSqlRaw<Endpoint.VarianceStats>(It.IsAny<string>(), It.IsAny<FindOptions>(), It.IsAny<object[]>()))
             .Returns(Enumerable.Empty<Endpoint.VarianceStats>().AsQueryable());
 
-        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _cancellationToken);
+        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object, _cancellationToken);
 
         Assert.That(result.Result, Is.InstanceOf<Ok<GlucoseVariabilityResponse>>());
         var okResult = (Ok<GlucoseVariabilityResponse>)result.Result;
@@ -83,7 +87,7 @@ internal sealed class GlucoseVariabilityEndpointTests
         _currentUserMock.Setup(x => x.GetUserId()).Returns(userId);
         _validatorMock.Setup(x => x.ValidateAsync(request, _cancellationToken)).ReturnsAsync(validationResult);
 
-        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _cancellationToken);
+        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object, _cancellationToken);
 
         Assert.That(result.Result, Is.InstanceOf<ValidationProblem>());
     }

@@ -21,6 +21,7 @@ internal sealed class HourlyAverageGlucoseEndpointTests
     private Mock<IValidator<HourlyAverageGlucoseRequest>> _validatorMock;
     private Mock<ICurrentUser> _currentUserMock;
     private Mock<IRepository<Reading>> _repositoryMock;
+    private Mock<IRepository<DailyInsight>> _dailyInsightsMock;
 
     [SetUp]
     public void SetUp()
@@ -28,6 +29,9 @@ internal sealed class HourlyAverageGlucoseEndpointTests
         _validatorMock = new Mock<IValidator<HourlyAverageGlucoseRequest>>();
         _currentUserMock = new Mock<ICurrentUser>();
         _repositoryMock = new Mock<IRepository<Reading>>();
+        _dailyInsightsMock = new Mock<IRepository<DailyInsight>>();
+        _dailyInsightsMock.Setup(r => r.GetAll(It.IsAny<FindOptions>()))
+            .Returns(Enumerable.Empty<DailyInsight>().AsQueryable());
     }
 
     [Test]
@@ -55,7 +59,7 @@ internal sealed class HourlyAverageGlucoseEndpointTests
             .ReturnsAsync(new ValidationResult());
 
         var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object,
-            _repositoryMock.Object, CancellationToken.None);
+            _repositoryMock.Object, _dailyInsightsMock.Object, CancellationToken.None);
 
         Assert.Multiple(() =>
         {
@@ -94,7 +98,7 @@ internal sealed class HourlyAverageGlucoseEndpointTests
             .ReturnsAsync(new ValidationResult());
 
         var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object,
-            _repositoryMock.Object, CancellationToken.None);
+            _repositoryMock.Object, _dailyInsightsMock.Object, CancellationToken.None);
 
         Assert.Multiple(() =>
         {
@@ -113,7 +117,7 @@ internal sealed class HourlyAverageGlucoseEndpointTests
             .ReturnsAsync(new ValidationResult(new[] { new ValidationFailure("From", "'To' must be after 'From'") }));
 
         var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object,
-            _repositoryMock.Object, CancellationToken.None);
+            _repositoryMock.Object, _dailyInsightsMock.Object, CancellationToken.None);
 
         Assert.That(result.Result, Is.InstanceOf<ValidationProblem>());
     }
@@ -135,6 +139,6 @@ internal sealed class HourlyAverageGlucoseEndpointTests
             .ReturnsAsync(new ValidationResult());
 
         Assert.That(() => Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object,
-            _repositoryMock.Object, CancellationToken.None), Throws.InstanceOf<CgmLink.AspNetCore.Exceptions.UnauthorizedException>());
+            _repositoryMock.Object, _dailyInsightsMock.Object, CancellationToken.None), Throws.InstanceOf<CgmLink.AspNetCore.Exceptions.UnauthorizedException>());
     }
 }
