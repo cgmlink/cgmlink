@@ -34,7 +34,7 @@ public sealed class InsightsService : IInsightsService
         _mealGlucoseSettings = mealGlucoseSettings.Value;
     }
 
-    private async Task<(List<DailyInsight> Aggregates, List<DailyInsightRange.TimeWindow> RawWindows)> LoadDailyPartitionAsync(
+    private async Task<DailyPartition> LoadDailyPartitionAsync(
         Guid userId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
     {
         var bounds = DailyInsightRange.GetFullUtcDayBounds(from, to);
@@ -49,7 +49,7 @@ public sealed class InsightsService : IInsightsService
                 .ConfigureAwait(false);
         }
 
-        return (aggregates, DailyInsightRange.GetUncoveredWindows(from, to, aggregates));
+        return new DailyPartition(aggregates, DailyInsightRange.GetUncoveredWindows(from, to, aggregates));
     }
 
     public async Task<TotalNutritionResponse> GetTotalNutritionAsync(
@@ -110,16 +110,16 @@ public sealed class InsightsService : IInsightsService
             })
             .ToList();
 
-        var rawItems = new List<(DateTimeOffset Created, decimal Calories, decimal Carbs, decimal Protein, decimal Fat)>();
+        var rawItems = new List<RawNutritionEntry>();
         foreach (var window in rawWindows)
         {
             var nutrition = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
                 .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= window.From && t.Created <= window.To)
                 .Where(t => t.Meals.Any() || t.Ingredients.Any() || t.NutritionIngredients.Any())
-                .Select(t => new { t.Created, t.Calories, t.Carbs, t.Protein, t.Fat })
+                .Select(t => new RawNutritionEntry(t.Created, t.Calories, t.Carbs, t.Protein, t.Fat))
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-            rawItems.AddRange(nutrition.Select(t => (t.Created, t.Calories, t.Carbs, t.Protein, t.Fat)));
+            rawItems.AddRange(nutrition);
         }
 
         dailyNutrition.AddRange(rawItems
@@ -335,4 +335,8 @@ public sealed class InsightsService : IInsightsService
     }
 
     private sealed record GlucoseSample(DateTimeOffset Created, double GlucoseLevel);
+
+    private sealed record DailyPartition(List<DailyInsight> Aggregates, List<DailyInsightRange.TimeWindow> RawWindows);
+
+    private sealed record RawNutritionEntry(DateTimeOffset Created, decimal Calories, decimal Carbs, decimal Protein, decimal Fat);
 }

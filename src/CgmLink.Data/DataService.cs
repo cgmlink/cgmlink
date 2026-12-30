@@ -107,39 +107,39 @@ public partial class DataService : IHostedService, IDisposable
         DateTimeOffset aggregatedAt,
         CancellationToken cancellationToken)
     {
-        var (dirtyDays, existingByKey) = await FindDirtyDaysAsync(db, todayUtc, cancellationToken).ConfigureAwait(false);
-        if (dirtyDays.Count == 0)
+        var result = await FindDirtyDaysAsync(db, todayUtc, cancellationToken).ConfigureAwait(false);
+        if (result.DirtyDays.Count == 0)
         {
             return;
         }
 
-        var userThresholds = await LoadUserThresholdsAsync(db, dirtyDays, cancellationToken).ConfigureAwait(false);
+        var userThresholds = await LoadUserThresholdsAsync(db, result.DirtyDays, cancellationToken).ConfigureAwait(false);
 
-        foreach (var (userId, dateUtc) in dirtyDays)
+        foreach (var key in result.DirtyDays)
         {
-            var (low, high) = userThresholds.TryGetValue(userId, out var pair)
-                ? pair
-                : (DailyInsightCalculator.DefaultLowSugarThreshold, DailyInsightCalculator.DefaultHighSugarThreshold);
+            var thresholds = userThresholds.GetValueOrDefault(
+                key.UserId,
+                new SugarThresholds(DailyInsightCalculator.DefaultLowSugarThreshold, DailyInsightCalculator.DefaultHighSugarThreshold));
 
-            var computed = await ComputeDayAsync(db, userId, dateUtc, aggregatedAt, low, high, cancellationToken)
+            var computed = await ComputeDayAsync(db, key.UserId, key.DateUtc, aggregatedAt, thresholds.Low, thresholds.High, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (existingByKey.TryGetValue((userId, dateUtc), out var existing))
+            if (result.ExistingByKey.TryGetValue(key, out var existing))
             {
                 CopyMetrics(existing, computed);
             }
             else
             {
                 db.DailyInsights.Add(computed);
-                existingByKey[(userId, dateUtc)] = computed;
+                result.ExistingByKey[key] = computed;
             }
         }
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<(List<(Guid UserId, DateOnly DateUtc)> DirtyDays, Dictionary<(Guid UserId, DateOnly DateUtc), DailyInsight> ExistingByKey)>
-        FindDirtyDaysAsync(CgmLinkDbContext db, DateOnly todayUtc, CancellationToken cancellationToken)
+    private static async Task<DirtyDaysResult> FindDirtyDaysAsync(
+        CgmLinkDbContext db, DateOnly todayUtc, CancellationToken cancellationToken)
     {
         var todayUtcStart = new DateTimeOffset(todayUtc.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
@@ -151,7 +151,7 @@ public partial class DataService : IHostedService, IDisposable
             .ConfigureAwait(false);
 
         var readingCountsByDay = readingDays
-            .GroupBy(r => (r.UserId, DateOnly.FromDateTime(r.Created.UtcDateTime)))
+            .GroupBy(r => new UserDayKey(r.UserId, DateOnly.FromDateTime(r.Created.UtcDateTime)))
             .ToDictionary(g => g.Key, g => g.Count());
 
         var treatmentActivity = await db.Treatments
@@ -162,21 +162,21 @@ public partial class DataService : IHostedService, IDisposable
             .ConfigureAwait(false);
 
         var treatmentMaxActivityByDay = treatmentActivity
-            .GroupBy(t => (t.UserId, DateOnly.FromDateTime(t.Created.UtcDateTime)))
+            .GroupBy(t => new UserDayKey(t.UserId, DateOnly.FromDateTime(t.Created.UtcDateTime)))
             .ToDictionary(g => g.Key, g => g.Max(t => LatestTimestamp(t.Created, t.Updated, t.Deleted)));
 
-        var candidateDays = new HashSet<(Guid UserId, DateOnly DateUtc)>(readingCountsByDay.Keys);
+        var candidateDays = new HashSet<UserDayKey>(readingCountsByDay.Keys);
         candidateDays.UnionWith(treatmentMaxActivityByDay.Keys);
 
         if (candidateDays.Count == 0)
         {
-            return ([], []);
+            return new DirtyDaysResult([], []);
         }
 
         var minDate = candidateDays.Min(c => c.DateUtc);
         var existingByKey = await db.DailyInsights
             .Where(d => d.DateUtc >= minDate && d.DateUtc < todayUtc)
-            .ToDictionaryAsync(d => (d.UserId, d.DateUtc), cancellationToken)
+            .ToDictionaryAsync(d => new UserDayKey(d.UserId, d.DateUtc), cancellationToken)
             .ConfigureAwait(false);
 
         var dirtyDays = candidateDays
@@ -185,7 +185,7 @@ public partial class DataService : IHostedService, IDisposable
             .ThenBy(k => k.DateUtc)
             .ToList();
 
-        return (dirtyDays, existingByKey);
+        return new DirtyDaysResult(dirtyDays, existingByKey);
     }
 
     private static DateTimeOffset LatestTimestamp(DateTimeOffset created, DateTimeOffset? updated, DateTimeOffset? deleted)
@@ -203,10 +203,10 @@ public partial class DataService : IHostedService, IDisposable
     }
 
     private static bool IsDayDirty(
-        (Guid UserId, DateOnly DateUtc) key,
-        Dictionary<(Guid UserId, DateOnly DateUtc), DailyInsight> existingByKey,
-        Dictionary<(Guid UserId, DateOnly DateUtc), int> readingCountsByDay,
-        Dictionary<(Guid UserId, DateOnly DateUtc), DateTimeOffset> treatmentMaxActivityByDay)
+        UserDayKey key,
+        Dictionary<UserDayKey, DailyInsight> existingByKey,
+        Dictionary<UserDayKey, int> readingCountsByDay,
+        Dictionary<UserDayKey, DateTimeOffset> treatmentMaxActivityByDay)
     {
         if (!existingByKey.TryGetValue(key, out var existing))
         {
@@ -222,9 +222,9 @@ public partial class DataService : IHostedService, IDisposable
                latestActivity > existing.AggregatedAt;
     }
 
-    private static async Task<Dictionary<Guid, (double Low, double High)>> LoadUserThresholdsAsync(
+    private static async Task<Dictionary<Guid, SugarThresholds>> LoadUserThresholdsAsync(
         CgmLinkDbContext db,
-        List<(Guid UserId, DateOnly DateUtc)> dirtyDays,
+        List<UserDayKey> dirtyDays,
         CancellationToken cancellationToken)
     {
         var dirtyUserIds = dirtyDays.Select(d => d.UserId).Distinct().ToList();
@@ -237,7 +237,7 @@ public partial class DataService : IHostedService, IDisposable
                 Low = u.Settings != null ? u.Settings.LowSugarThreshold : DailyInsightCalculator.DefaultLowSugarThreshold,
                 High = u.Settings != null ? u.Settings.HighSugarThreshold : DailyInsightCalculator.DefaultHighSugarThreshold,
             })
-            .ToDictionaryAsync(u => u.Id, u => (u.Low, u.High), cancellationToken)
+            .ToDictionaryAsync(u => u.Id, u => new SugarThresholds(u.Low, u.High), cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -354,4 +354,10 @@ public partial class DataService : IHostedService, IDisposable
 
     [LoggerMessage(LogLevel.Information, "Stopping data service.")]
     private partial void StoppingDataService();
+
+    private readonly record struct UserDayKey(Guid UserId, DateOnly DateUtc);
+
+    private readonly record struct SugarThresholds(double Low, double High);
+
+    private sealed record DirtyDaysResult(List<UserDayKey> DirtyDays, Dictionary<UserDayKey, DailyInsight> ExistingByKey);
 }
