@@ -15,20 +15,23 @@ public sealed record ImporterOptions(
         var batchSize = DefaultBatchSize;
         var truncate = false;
 
-        for (var i = 0; i < args.Length; i++)
+        var index = 0;
+        while (index < args.Length)
         {
-            switch (args[i])
+            switch (args[index])
             {
                 case "--path":
-                    path = GetValue(args, ++i, "--path");
+                    path = GetValue(args, ++index, "--path");
                     break;
                 case "--batch-size":
-                    batchSize = int.Parse(GetValue(args, ++i, "--batch-size"));
+                    batchSize = int.Parse(GetValue(args, ++index, "--batch-size"));
                     break;
                 case "--truncate":
                     truncate = true;
                     break;
             }
+
+            index++;
         }
 
         if (string.IsNullOrWhiteSpace(path))

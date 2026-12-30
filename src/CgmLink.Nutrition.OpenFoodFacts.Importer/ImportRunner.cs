@@ -56,31 +56,14 @@ public static class ImportRunner
         var servingsImported = 0;
         var skipped = 0;
 
-        while (true)
+        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
         {
-            var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-            if (line is null)
-            {
-                break;
-            }
-
             if (string.IsNullOrWhiteSpace(line))
             {
                 continue;
             }
 
-            OpenFoodFactsProduct? source;
-            try
-            {
-                source = JsonSerializer.Deserialize<OpenFoodFactsProduct>(line, JsonOptions);
-            }
-            catch (JsonException)
-            {
-                skipped++;
-                continue;
-            }
-
-            var mapped = source is null ? null : MapProduct(source);
+            var mapped = TryParseProduct(line);
             if (mapped is null || !seenIds.Add(mapped.ProductId))
             {
                 skipped++;
@@ -108,6 +91,19 @@ public static class ImportRunner
         }
 
         return new ImportResult(productsImported, servingsImported, skipped);
+    }
+
+    private static Product? TryParseProduct(string line)
+    {
+        try
+        {
+            var source = JsonSerializer.Deserialize<OpenFoodFactsProduct>(line, JsonOptions);
+            return source is null ? null : MapProduct(source);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     public static Product? MapProduct(OpenFoodFactsProduct source)
