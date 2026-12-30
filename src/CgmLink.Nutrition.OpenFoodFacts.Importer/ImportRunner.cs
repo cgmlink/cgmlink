@@ -3,6 +3,7 @@ using CgmLink.Nutrition.OpenFoodFacts.Data.Entities;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 
@@ -270,6 +271,7 @@ public static class ImportRunner
         dbContext.ChangeTracker.Clear();
     }
 
+    [ExcludeFromCodeCoverage]
     private static async Task BulkCopySqlServerAsync(
         OpenFoodFactsDbContext dbContext,
         List<Product> products,
@@ -322,7 +324,7 @@ public static class ImportRunner
         }
     }
 
-    private static DataTable BuildProductsTable(List<Product> products)
+    internal static DataTable BuildProductsTable(List<Product> products)
     {
         var table = new DataTable();
         table.Columns.Add(nameof(Product.ProductId), typeof(string));
@@ -337,7 +339,7 @@ public static class ImportRunner
         return table;
     }
 
-    private static DataTable BuildServingsTable(List<ProductServing> servings)
+    internal static DataTable BuildServingsTable(List<ProductServing> servings)
     {
         var table = new DataTable();
         table.Columns.Add(nameof(ProductServing.ProductId), typeof(string));

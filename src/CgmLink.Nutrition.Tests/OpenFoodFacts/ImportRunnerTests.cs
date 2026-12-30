@@ -1,10 +1,12 @@
 #nullable enable
 using CgmLink.Nutrition.OpenFoodFacts.Data;
+using CgmLink.Nutrition.OpenFoodFacts.Data.Entities;
 using CgmLink.Nutrition.OpenFoodFacts.Data.Migrators.MSSQL;
 using CgmLink.Nutrition.OpenFoodFacts.Importer;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using System.Text.Json;
 
 namespace CgmLink.Nutrition.Tests.OpenFoodFacts;
 
@@ -162,5 +164,143 @@ public class ImportRunnerTests
         using var db = new DesignTimeDbContextFactory().CreateDbContext([]);
 
         Assert.That(db.Database.HasPendingModelChanges(), Is.False);
+    }
+
+    [Test]
+    public void MapProduct_Covers_Fallbacks_Truncation_And_Invalid_Values()
+    {
+        // Energy fallback with kcal vs kJ unit, GenericName fallback, Id fallback, serving without qty, long name truncation
+        var longName = new string('A', 300);
+        var kcalFallback = ImportRunner.MapProduct(new OpenFoodFactsProduct
+        {
+            Id = "id-only",
+            GenericName = longName,
+            ServingSize = "1 bar",
+            Nutriments = new OpenFoodFactsNutriments
+            {
+                EnergyUnit = "kcal",
+                Energy100g = 200,
+                EnergyServing = 80
+            }
+        });
+
+        Assert.That(kcalFallback, Is.Not.Null);
+        Assert.That(kcalFallback!.ProductId, Is.EqualTo("id-only"));
+        Assert.That(kcalFallback.Code, Is.Null);
+        Assert.That(kcalFallback.Name, Has.Length.EqualTo(255));
+        Assert.That(kcalFallback.Servings.Single(s => s.ServingId == "100g").Calories, Is.EqualTo(200m));
+        var barServing = kcalFallback.Servings.Single(s => s.ServingId == "serving");
+        Assert.That(barServing.Description, Is.EqualTo("1 bar"));
+        Assert.That(barServing.ServingAmount, Is.Null);
+        Assert.That(barServing.ServingUnit, Is.Null);
+        Assert.That(barServing.Calories, Is.EqualTo(80m));
+
+        // Energy fallback defaulting to kJ -> kcal, plus code > 64 chars nulled
+        var kjFallback = ImportRunner.MapProduct(new OpenFoodFactsProduct
+        {
+            Code = new string('1', 70),
+            ProductName = "Juice",
+            Nutriments = new OpenFoodFactsNutriments { Energy100g = 418.4 }
+        });
+        Assert.That(kjFallback, Is.Not.Null);
+        Assert.That(kjFallback!.Code, Is.Null);
+        Assert.That(kjFallback.Servings.Single().Calories, Is.EqualTo(100m));
+
+        // Skips: missing nutriments, missing id, >128 id, negative/NaN/unreasonable macros (0 servings)
+        Assert.That(ImportRunner.MapProduct(new OpenFoodFactsProduct { Code = "1", ProductName = "X" }), Is.Null);
+        Assert.That(ImportRunner.MapProduct(new OpenFoodFactsProduct { ProductName = "X", Nutriments = new() { EnergyKcal100g = 10 } }), Is.Null);
+        Assert.That(ImportRunner.MapProduct(new OpenFoodFactsProduct { Id = new string('x', 129), ProductName = "X", Nutriments = new() { EnergyKcal100g = 10 } }), Is.Null);
+        Assert.That(ImportRunner.MapProduct(new OpenFoodFactsProduct
+        {
+            Code = "bad",
+            ProductName = "Bad",
+            ServingQuantity = -5,
+            Nutriments = new() { EnergyKcal100g = -1, Carbohydrates100g = double.NaN, Proteins100g = 2_000_000 }
+        }), Is.Null);
+    }
+
+    [Test]
+    public async Task RunAsync_Imports_From_File_And_Handles_Blank_Lines()
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(tempFile,
+                "\n   \n{\"code\":\"555\",\"product_name\":\"Oats\",\"nutriments\":{\"energy-kcal_100g\":389,\"carbohydrates_100g\":66.3}}\n");
+
+            await using var connection = new SqliteConnection("DataSource=:memory:");
+            await connection.OpenAsync();
+            var options = new DbContextOptionsBuilder<OpenFoodFactsDbContext>()
+                .UseSqlite(connection)
+                .Options;
+
+            await using var db = new OpenFoodFactsDbContext(options);
+            await db.Database.EnsureCreatedAsync();
+
+            var result = await ImportRunner.RunAsync(db, new ImporterOptions(tempFile, 10, Truncate: false));
+            Assert.That(result.ProductsImported, Is.EqualTo(1));
+            Assert.That(result.ServingsImported, Is.EqualTo(1));
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    [Test]
+    public void BuildDataTables_Populate_Rows_And_DbNulls()
+    {
+        var productsTable = ImportRunner.BuildProductsTable(
+        [
+            new Product { ProductId = "1", Code = "1", Name = "WithCode" },
+            new Product { ProductId = "2", Code = null, Name = "NoCode" }
+        ]);
+        Assert.That(productsTable.Rows, Has.Count.EqualTo(2));
+        Assert.That(productsTable.Rows[0]["Code"], Is.EqualTo("1"));
+        Assert.That(productsTable.Rows[1]["Code"], Is.EqualTo(DBNull.Value));
+
+        var servingsTable = ImportRunner.BuildServingsTable(
+        [
+            new ProductServing { ProductId = "1", ServingId = "100g", Description = "100 g", ServingAmount = 100m, ServingUnit = "g", Calories = 10m, Carbs = 2m, Protein = 1m, Fat = 0.5m },
+            new ProductServing { ProductId = "2", ServingId = "serving", Description = null, ServingAmount = null, ServingUnit = null }
+        ]);
+        Assert.That(servingsTable.Rows, Has.Count.EqualTo(2));
+        Assert.That(servingsTable.Rows[0]["ServingAmount"], Is.EqualTo(100m));
+        Assert.That(servingsTable.Rows[1]["Description"], Is.EqualTo(DBNull.Value));
+        Assert.That(servingsTable.Rows[1]["ServingAmount"], Is.EqualTo(DBNull.Value));
+        Assert.That(servingsTable.Rows[1]["ServingUnit"], Is.EqualTo(DBNull.Value));
+    }
+
+    [Test]
+    public void ImporterOptions_Parse_Handles_Path_Arg_And_Validation_Errors()
+    {
+        var emptyConfig = new ConfigurationBuilder().Build();
+
+        var parsed = ImporterOptions.Parse(["--path", "/data/off.jsonl"], emptyConfig);
+        Assert.That(parsed.Path, Is.EqualTo("/data/off.jsonl"));
+        Assert.That(parsed.BatchSize, Is.EqualTo(10000));
+        Assert.That(parsed.Truncate, Is.False);
+
+        Assert.Throws<InvalidOperationException>(() => ImporterOptions.Parse([], emptyConfig));
+        Assert.Throws<InvalidOperationException>(() => ImporterOptions.Parse(["--path"], emptyConfig));
+        Assert.Throws<InvalidOperationException>(() => ImporterOptions.Parse(["--path", "   "], emptyConfig));
+        Assert.Throws<InvalidOperationException>(() => ImporterOptions.Parse(["--path", "/data/off.jsonl", "--batch-size", "0"], emptyConfig));
+    }
+
+    [Test]
+    public void OpenFoodFactsProduct_Converter_Handles_Unexpected_Tokens_And_Serialization()
+    {
+        var deserialized = JsonSerializer.Deserialize<OpenFoodFactsProduct>(
+            """{"code":"777","serving_quantity":{"nested":1},"nutriments":{"energy-kcal_100g":[1,2],"carbohydrates_100g":true,"proteins_100g":null,"fat_100g":"3.5"}}""");
+
+        Assert.That(deserialized, Is.Not.Null);
+        Assert.That(deserialized!.ServingQuantity, Is.Null);
+        Assert.That(deserialized.Nutriments!.EnergyKcal100g, Is.Null);
+        Assert.That(deserialized.Nutriments.Carbohydrates100g, Is.Null);
+        Assert.That(deserialized.Nutriments.Proteins100g, Is.Null);
+        Assert.That(deserialized.Nutriments.Fat100g, Is.EqualTo(3.5));
+
+        var roundTrip = JsonSerializer.Serialize(deserialized);
+        Assert.That(roundTrip, Does.Contain("3.5"));
     }
 }
