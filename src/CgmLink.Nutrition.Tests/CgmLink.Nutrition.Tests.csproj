@@ -27,6 +27,9 @@
 
     <ItemGroup>
       <ProjectReference Include="..\CgmLink.Nutrition\CgmLink.Nutrition.csproj" />
+      <ProjectReference Include="..\CgmLink.Nutrition.OpenFoodFacts.Data\CgmLink.Nutrition.OpenFoodFacts.Data.csproj" />
+      <ProjectReference Include="..\CgmLink.Nutrition.OpenFoodFacts.Data.Migrators.MSSQL\CgmLink.Nutrition.OpenFoodFacts.Data.Migrators.MSSQL.csproj" />
+      <ProjectReference Include="..\CgmLink.Nutrition.OpenFoodFacts.Importer\CgmLink.Nutrition.OpenFoodFacts.Importer.csproj" />
     </ItemGroup>
 
 </Project>
