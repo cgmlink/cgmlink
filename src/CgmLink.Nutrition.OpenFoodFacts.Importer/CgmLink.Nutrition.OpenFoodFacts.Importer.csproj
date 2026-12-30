@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <UserSecretsId>a2203e43-6998-4b4d-8583-8493f0a5a1b5</UserSecretsId>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="CgmLink.Nutrition.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="11.0.0" />
+      <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\CgmLink.Nutrition.OpenFoodFacts.Data.Migrators.MSSQL\CgmLink.Nutrition.OpenFoodFacts.Data.Migrators.MSSQL.csproj" />
+      <ProjectReference Include="..\CgmLink.Nutrition.OpenFoodFacts.Data\CgmLink.Nutrition.OpenFoodFacts.Data.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <None Update="appsettings.json">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </None>
+    </ItemGroup>
+
+</Project>

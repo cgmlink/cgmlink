@@ -24,6 +24,11 @@ switch ($dbContext) {
         $projectPath = '../CgmLink.Nutrition.Caching.Ef.Migrators.MSSQL/'
         $startupProject = '../CgmLink.Api'
     }
+    'OpenFoodFactsDbContext' {
+        $workingDirectory = $rootDirectory + "/src/CgmLink.Nutrition.OpenFoodFacts.Data"
+        $projectPath = '../CgmLink.Nutrition.OpenFoodFacts.Data.Migrators.MSSQL/'
+        $startupProject = '../CgmLink.Nutrition.OpenFoodFacts.Importer'
+    }
 }
 
 Push-Location $workingDirectory
