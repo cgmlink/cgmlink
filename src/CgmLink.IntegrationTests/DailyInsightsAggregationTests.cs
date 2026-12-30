@@ -27,6 +27,8 @@ namespace CgmLink.IntegrationTests;
 [TestFixture]
 internal sealed class DailyInsightsAggregationTests
 {
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
     private MsSqlContainer _sqlContainer = null!;
     private WebApplicationFactory<Program> _factory = null!;
     private HttpClient _client = null!;
@@ -333,16 +335,16 @@ internal sealed class DailyInsightsAggregationTests
             var expiredInjections = await db.Injections.CountAsync(i => i.UserId == _userId && i.Created < cutoff);
             var boundaryTreatment = await db.Treatments.SingleAsync(t => t.Id == boundaryTreatmentId);
 
-            Assert.Multiple(() =>
+            using (Assert.EnterMultipleScope())
             {
                 Assert.That(aggregateCount, Is.EqualTo(90), "All 90 completed UTC days must be aggregated.");
                 Assert.That(todayAggregateExists, Is.False, "Incomplete current UTC day must not be aggregated.");
                 Assert.That(expiredReadings, Is.EqualTo(1), "Only the single boundary reading referenced by a kept treatment should remain before cutoff.");
                 Assert.That(remainingReadings, Is.EqualTo(30 * 288 + 12 + 1), "Last 30 days + today + 1 boundary-referenced reading must remain.");
-                Assert.That(expiredTreatments, Is.EqualTo(0), "Treatments older than 30 days must be pruned.");
-                Assert.That(expiredInjections, Is.EqualTo(0), "Injections older than 30 days must be pruned.");
+                Assert.That(expiredTreatments, Is.Zero, "Treatments older than 30 days must be pruned.");
+                Assert.That(expiredInjections, Is.Zero, "Injections older than 30 days must be pruned.");
                 Assert.That(boundaryTreatment.ReadingId, Is.Not.Null, "Kept boundary treatment must retain its ReadingId until it expires.");
-            });
+            }
         }
 
         // Verify device-sync/graphing endpoint returns 0 readings for pruned historical window (-80d..-40d)
@@ -351,13 +353,13 @@ internal sealed class DailyInsightsAggregationTests
         Assert.That(prunedGraphResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         using (var prunedGraphJson = JsonDocument.Parse(await prunedGraphResponse.Content.ReadAsStringAsync()))
         {
-            Assert.That(prunedGraphJson.RootElement.GetArrayLength(), Is.EqualTo(0), "Pruned readings must not appear in graphing endpoint.");
+            Assert.That(prunedGraphJson.RootElement.GetArrayLength(), Is.Zero, "Pruned readings must not appear in graphing endpoint.");
         }
 
         // 5. Re-query all 9 insights over the exact same 90-day range AFTER aggregation & pruning
         var after = await FetchAllInsightsAsync(from90d, toNow);
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(after.AverageGlucose, Is.EqualTo(before.AverageGlucose).Within(1e-6));
             Assert.That(after.Variability.StandardDeviation, Is.EqualTo(before.Variability.StandardDeviation).Within(1e-4));
@@ -385,11 +387,11 @@ internal sealed class DailyInsightsAggregationTests
             Assert.That(after.AverageNutrition, Is.EqualTo(before.AverageNutrition));
             Assert.That(after.Insulin, Is.EqualTo(before.Insulin));
             Assert.That(after.Icr, Is.EqualTo(before.Icr).Within(0.0001m));
-        });
+        }
 
         // 6. Query a purely pruned historical window (-85d..-40d, zero raw rows in DB) and confirm all 9 insights work
         var historicalOnly = await FetchAllInsightsAsync(todayUtcStart.AddDays(-85), todayUtcStart.AddDays(-40));
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(historicalOnly.AverageGlucose, Is.GreaterThan(0));
             Assert.That(historicalOnly.Variability.StandardDeviation, Is.GreaterThan(0));
@@ -402,7 +404,7 @@ internal sealed class DailyInsightsAggregationTests
             Assert.That(historicalOnly.Insulin.TotalBasalUnits, Is.EqualTo(45 * 18m));
             Assert.That(historicalOnly.Insulin.TotalBolusUnits, Is.GreaterThan(0));
             Assert.That(historicalOnly.Icr, Is.EqualTo(10m).Within(0.0001m));
-        });
+        }
     }
 
     private async Task<InsightsSnapshot> FetchAllInsightsAsync(DateTimeOffset from, DateTimeOffset to)
@@ -427,7 +429,7 @@ internal sealed class DailyInsightsAggregationTests
         var response = await _client.GetAsync(uri);
         var body = await response.Content.ReadAsStringAsync();
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"{uri} failed: {body}");
-        return JsonSerializer.Deserialize<T>(body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        return JsonSerializer.Deserialize<T>(body, JsonOptions)!;
     }
 
     private sealed record InsightsSnapshot(

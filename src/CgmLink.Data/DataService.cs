@@ -107,9 +107,42 @@ public partial class DataService : IHostedService, IDisposable
         DateTimeOffset aggregatedAt,
         CancellationToken cancellationToken)
     {
+        var (dirtyDays, existingByKey) = await FindDirtyDaysAsync(db, todayUtc, cancellationToken).ConfigureAwait(false);
+        if (dirtyDays.Count == 0)
+        {
+            return;
+        }
+
+        var userThresholds = await LoadUserThresholdsAsync(db, dirtyDays, cancellationToken).ConfigureAwait(false);
+
+        foreach (var (userId, dateUtc) in dirtyDays)
+        {
+            var (low, high) = userThresholds.TryGetValue(userId, out var pair)
+                ? pair
+                : (DailyInsightCalculator.DefaultLowSugarThreshold, DailyInsightCalculator.DefaultHighSugarThreshold);
+
+            var computed = await ComputeDayAsync(db, userId, dateUtc, aggregatedAt, low, high, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (existingByKey.TryGetValue((userId, dateUtc), out var existing))
+            {
+                CopyMetrics(existing, computed);
+            }
+            else
+            {
+                db.DailyInsights.Add(computed);
+                existingByKey[(userId, dateUtc)] = computed;
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<(List<(Guid UserId, DateOnly DateUtc)> DirtyDays, Dictionary<(Guid UserId, DateOnly DateUtc), DailyInsight> ExistingByKey)>
+        FindDirtyDaysAsync(CgmLinkDbContext db, DateOnly todayUtc, CancellationToken cancellationToken)
+    {
         var todayUtcStart = new DateTimeOffset(todayUtc.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
-        // Fetch lightweight activity summaries for all completed UTC days still in raw tables.
         var readingDays = await db.Readings
             .AsNoTracking()
             .Where(r => r.Created < todayUtcStart)
@@ -130,28 +163,14 @@ public partial class DataService : IHostedService, IDisposable
 
         var treatmentMaxActivityByDay = treatmentActivity
             .GroupBy(t => (t.UserId, DateOnly.FromDateTime(t.Created.UtcDateTime)))
-            .ToDictionary(
-                g => g.Key,
-                g => g.Max(t =>
-                {
-                    var latest = t.Created;
-                    if (t.Updated is not null && t.Updated.Value > latest)
-                    {
-                        latest = t.Updated.Value;
-                    }
-                    if (t.Deleted is not null && t.Deleted.Value > latest)
-                    {
-                        latest = t.Deleted.Value;
-                    }
-                    return latest;
-                }));
+            .ToDictionary(g => g.Key, g => g.Max(t => LatestTimestamp(t.Created, t.Updated, t.Deleted)));
 
         var candidateDays = new HashSet<(Guid UserId, DateOnly DateUtc)>(readingCountsByDay.Keys);
         candidateDays.UnionWith(treatmentMaxActivityByDay.Keys);
 
         if (candidateDays.Count == 0)
         {
-            return;
+            return ([], []);
         }
 
         var minDate = candidateDays.Min(c => c.DateUtc);
@@ -161,33 +180,55 @@ public partial class DataService : IHostedService, IDisposable
             .ConfigureAwait(false);
 
         var dirtyDays = candidateDays
-            .Where(key =>
-            {
-                if (!existingByKey.TryGetValue(key, out var existing))
-                {
-                    return true;
-                }
-
-                var rawReadingCount = readingCountsByDay.GetValueOrDefault(key, 0);
-                if (rawReadingCount != existing.ReadingCount)
-                {
-                    return true;
-                }
-
-                return treatmentMaxActivityByDay.TryGetValue(key, out var latestActivity) &&
-                       latestActivity > existing.AggregatedAt;
-            })
+            .Where(key => IsDayDirty(key, existingByKey, readingCountsByDay, treatmentMaxActivityByDay))
             .OrderBy(k => k.UserId)
             .ThenBy(k => k.DateUtc)
             .ToList();
 
-        if (dirtyDays.Count == 0)
+        return (dirtyDays, existingByKey);
+    }
+
+    private static DateTimeOffset LatestTimestamp(DateTimeOffset created, DateTimeOffset? updated, DateTimeOffset? deleted)
+    {
+        var latest = created;
+        if (updated is not null && updated.Value > latest)
         {
-            return;
+            latest = updated.Value;
+        }
+        if (deleted is not null && deleted.Value > latest)
+        {
+            latest = deleted.Value;
+        }
+        return latest;
+    }
+
+    private static bool IsDayDirty(
+        (Guid UserId, DateOnly DateUtc) key,
+        Dictionary<(Guid UserId, DateOnly DateUtc), DailyInsight> existingByKey,
+        Dictionary<(Guid UserId, DateOnly DateUtc), int> readingCountsByDay,
+        Dictionary<(Guid UserId, DateOnly DateUtc), DateTimeOffset> treatmentMaxActivityByDay)
+    {
+        if (!existingByKey.TryGetValue(key, out var existing))
+        {
+            return true;
         }
 
+        if (readingCountsByDay.GetValueOrDefault(key, 0) != existing.ReadingCount)
+        {
+            return true;
+        }
+
+        return treatmentMaxActivityByDay.TryGetValue(key, out var latestActivity) &&
+               latestActivity > existing.AggregatedAt;
+    }
+
+    private static async Task<Dictionary<Guid, (double Low, double High)>> LoadUserThresholdsAsync(
+        CgmLinkDbContext db,
+        List<(Guid UserId, DateOnly DateUtc)> dirtyDays,
+        CancellationToken cancellationToken)
+    {
         var dirtyUserIds = dirtyDays.Select(d => d.UserId).Distinct().ToList();
-        var userThresholds = await db.Users
+        return await db.Users
             .AsNoTracking()
             .Where(u => dirtyUserIds.Contains(u.Id))
             .Select(u => new
@@ -198,84 +239,79 @@ public partial class DataService : IHostedService, IDisposable
             })
             .ToDictionaryAsync(u => u.Id, u => (u.Low, u.High), cancellationToken)
             .ConfigureAwait(false);
+    }
 
-        foreach (var (userId, dateUtc) in dirtyDays)
-        {
-            var dayStart = new DateTimeOffset(dateUtc.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-            var dayEnd = dayStart.AddDays(1);
+    private static async Task<DailyInsight> ComputeDayAsync(
+        CgmLinkDbContext db,
+        Guid userId,
+        DateOnly dateUtc,
+        DateTimeOffset aggregatedAt,
+        double lowThreshold,
+        double highThreshold,
+        CancellationToken cancellationToken)
+    {
+        var dayStart = new DateTimeOffset(dateUtc.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var dayEnd = dayStart.AddDays(1);
 
-            var dayReadings = await db.Readings
-                .AsNoTracking()
-                .Where(r => r.UserId == userId && r.Created >= dayStart && r.Created < dayEnd)
-                .OrderBy(r => r.Created)
-                .Select(r => new DailyInsightCalculator.ReadingSample(r.Created, r.GlucoseLevel))
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
+        var dayReadings = await db.Readings
+            .AsNoTracking()
+            .Where(r => r.UserId == userId && r.Created >= dayStart && r.Created < dayEnd)
+            .OrderBy(r => r.Created)
+            .Select(r => new DailyInsightCalculator.ReadingSample(r.Created, r.GlucoseLevel))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
 
-            var dayTreatments = await db.Treatments
-                .AsNoTracking()
-                .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= dayStart && t.Created < dayEnd)
-                .Select(t => new DailyInsightCalculator.TreatmentSample(
-                    t.Calories,
-                    t.Carbs,
-                    t.Protein,
-                    t.Fat,
-                    t.Meals.Any() || t.Ingredients.Any() || t.NutritionIngredients.Any(),
-                    t.Injection != null && t.Injection.UserId == userId && t.Injection.Insulin != null &&
-                        (t.Injection.Insulin.UserId == null || t.Injection.Insulin.UserId == userId)
-                        ? t.Injection.Insulin.Type
-                        : null,
-                    t.Injection != null && t.Injection.UserId == userId && t.Injection.Insulin != null &&
-                        (t.Injection.Insulin.UserId == null || t.Injection.Insulin.UserId == userId)
-                        ? t.Injection.Units
-                        : null))
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
+        var dayTreatments = await db.Treatments
+            .AsNoTracking()
+            .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= dayStart && t.Created < dayEnd)
+            .Select(t => new DailyInsightCalculator.TreatmentSample(
+                t.Calories,
+                t.Carbs,
+                t.Protein,
+                t.Fat,
+                t.Meals.Any() || t.Ingredients.Any() || t.NutritionIngredients.Any(),
+                t.Injection != null && t.Injection.UserId == userId && t.Injection.Insulin != null &&
+                    (t.Injection.Insulin.UserId == null || t.Injection.Insulin.UserId == userId)
+                    ? t.Injection.Insulin.Type
+                    : null,
+                t.Injection != null && t.Injection.UserId == userId && t.Injection.Insulin != null &&
+                    (t.Injection.Insulin.UserId == null || t.Injection.Insulin.UserId == userId)
+                    ? t.Injection.Units
+                    : null))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
 
-            var (low, high) = userThresholds.TryGetValue(userId, out var tThresholds)
-                ? tThresholds
-                : (DailyInsightCalculator.DefaultLowSugarThreshold, DailyInsightCalculator.DefaultHighSugarThreshold);
+        return DailyInsightCalculator.Compute(userId, dateUtc, aggregatedAt, dayReadings, dayTreatments, lowThreshold, highThreshold);
+    }
 
-            var computed = DailyInsightCalculator.Compute(
-                userId, dateUtc, aggregatedAt, dayReadings, dayTreatments, low, high);
-
-            if (existingByKey.TryGetValue((userId, dateUtc), out var existing))
-            {
-                existing.AggregatedAt = computed.AggregatedAt;
-                existing.ReadingCount = computed.ReadingCount;
-                existing.SumGlucose = computed.SumGlucose;
-                existing.M2 = computed.M2;
-                existing.MinutesLow = computed.MinutesLow;
-                existing.MinutesInRange = computed.MinutesInRange;
-                existing.MinutesHigh = computed.MinutesHigh;
-                existing.MinutesVeryHigh = computed.MinutesVeryHigh;
-                existing.HypoEventCount = computed.HypoEventCount;
-                existing.LongestInRangeStreakMinutes = computed.LongestInRangeStreakMinutes;
-                existing.StartsInRange = computed.StartsInRange;
-                existing.EndsInRange = computed.EndsInRange;
-                existing.LeadingInRangeMinutes = computed.LeadingInRangeMinutes;
-                existing.TrailingInRangeMinutes = computed.TrailingInRangeMinutes;
-                existing.StartsHypo = computed.StartsHypo;
-                existing.EndsHypo = computed.EndsHypo;
-                existing.HourlyBucketsJson = computed.HourlyBucketsJson;
-                existing.TotalCalories = computed.TotalCalories;
-                existing.TotalCarbs = computed.TotalCarbs;
-                existing.TotalProtein = computed.TotalProtein;
-                existing.TotalFat = computed.TotalFat;
-                existing.HasFoodTreatment = computed.HasFoodTreatment;
-                existing.TotalBasalUnits = computed.TotalBasalUnits;
-                existing.TotalBolusUnits = computed.TotalBolusUnits;
-                existing.IcrRatioSum = computed.IcrRatioSum;
-                existing.IcrTreatmentCount = computed.IcrTreatmentCount;
-            }
-            else
-            {
-                db.DailyInsights.Add(computed);
-                existingByKey[(userId, dateUtc)] = computed;
-            }
-        }
-
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    private static void CopyMetrics(DailyInsight target, DailyInsight source)
+    {
+        target.AggregatedAt = source.AggregatedAt;
+        target.ReadingCount = source.ReadingCount;
+        target.SumGlucose = source.SumGlucose;
+        target.M2 = source.M2;
+        target.MinutesLow = source.MinutesLow;
+        target.MinutesInRange = source.MinutesInRange;
+        target.MinutesHigh = source.MinutesHigh;
+        target.MinutesVeryHigh = source.MinutesVeryHigh;
+        target.HypoEventCount = source.HypoEventCount;
+        target.LongestInRangeStreakMinutes = source.LongestInRangeStreakMinutes;
+        target.StartsInRange = source.StartsInRange;
+        target.EndsInRange = source.EndsInRange;
+        target.LeadingInRangeMinutes = source.LeadingInRangeMinutes;
+        target.TrailingInRangeMinutes = source.TrailingInRangeMinutes;
+        target.StartsHypo = source.StartsHypo;
+        target.EndsHypo = source.EndsHypo;
+        target.HourlyBucketsJson = source.HourlyBucketsJson;
+        target.TotalCalories = source.TotalCalories;
+        target.TotalCarbs = source.TotalCarbs;
+        target.TotalProtein = source.TotalProtein;
+        target.TotalFat = source.TotalFat;
+        target.HasFoodTreatment = source.HasFoodTreatment;
+        target.TotalBasalUnits = source.TotalBasalUnits;
+        target.TotalBolusUnits = source.TotalBolusUnits;
+        target.IcrRatioSum = source.IcrRatioSum;
+        target.IcrTreatmentCount = source.IcrTreatmentCount;
     }
 
     internal static async Task PruneExpiredRawDataAsync(

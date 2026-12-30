@@ -47,13 +47,13 @@ public sealed class DailyInsightAggregationTests
         var windows = DailyInsightRange.GetUncoveredWindows(from, to, aggregates);
 
         Assert.That(windows, Has.Count.EqualTo(2));
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(windows[0].From, Is.EqualTo(from));
             Assert.That(windows[0].To, Is.EqualTo(new DateTimeOffset(2026, 10, 2, 0, 0, 0, TimeSpan.Zero).AddTicks(-1)));
             Assert.That(windows[1].From, Is.EqualTo(new DateTimeOffset(2026, 10, 4, 0, 0, 0, TimeSpan.Zero)));
             Assert.That(windows[1].To, Is.EqualTo(to));
-        });
+        }
     }
 
     [Test]
@@ -113,14 +113,14 @@ public sealed class DailyInsightAggregationTests
         var insulin = await service.GetInsulinInsightsAsync(userId, from, to);
         var icr = await service.GetInsulinToCarbRatioAsync(userId, from, to);
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(totalNutrition.TotalCalories, Is.EqualTo(1500m));
             Assert.That(avgNutrition.Calories, Is.EqualTo(750m)); // 2 food days: Oct 1 (1000) + Oct 3 (500)
             Assert.That(insulin.TotalBasalUnits, Is.EqualTo(32m));
             Assert.That(insulin.TotalBolusUnits, Is.EqualTo(15m));
             Assert.That(icr, Is.EqualTo(10m)); // (20 + 50/5) / 3 = 10
-        });
+        }
     }
 
     [Test]
@@ -172,13 +172,13 @@ public sealed class DailyInsightAggregationTests
             new HourlyAverageGlucoseRequest { From = from, To = to },
             hourlyValidator.Object, currentUser.Object, readingRepo.Object, dailyRepo.Object, CancellationToken.None);
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(((Ok<double>)avgResult.Result).Value, Is.EqualTo(120));
             var sixAm = ((Ok<List<HourlyAverageGlucoseResponse>>)hourlyResult.Result).Value!.Single(h => h.Hour == 6);
             Assert.That(sixAm.ReadingCount, Is.EqualTo(3));
             Assert.That(sixAm.AverageGlucoseLevel, Is.EqualTo(120));
-        });
+        }
     }
 
     [Test]
@@ -224,13 +224,13 @@ public sealed class DailyInsightAggregationTests
             validator.Object, currentUser.Object, rangeRepo.Object, dailyRepo.Object, CancellationToken.None);
 
         var ranges = ((Ok<TimeInRangeResponse>)result.Result).Value!.Ranges;
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(ranges.Single(r => r.RangeId == 0).TotalMinutes, Is.EqualTo(20));
             Assert.That(ranges.Single(r => r.RangeId == 1).TotalMinutes, Is.EqualTo(140));
             Assert.That(ranges.Single(r => r.RangeId == 1).Percentage, Is.EqualTo(70m));
             Assert.That(ranges.Single(r => r.RangeId == 2).TotalMinutes, Is.EqualTo(30));
             Assert.That(ranges.Single(r => r.RangeId == 3).TotalMinutes, Is.EqualTo(10));
-        });
+        }
     }
 }

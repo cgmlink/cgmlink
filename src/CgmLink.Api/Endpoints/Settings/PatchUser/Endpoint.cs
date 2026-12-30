@@ -54,17 +54,18 @@ internal static class Endpoint
                 (Data.Enums.GlucoseUnitOfMeasurement)request.GlucoseUnitOfMeasurement.Value;
         }
 
+        const double thresholdTolerance = 1e-9;
         var thresholdsChanged = false;
 
         if (request.LowSugarThreshold is not null)
         {
-            thresholdsChanged |= user.Settings.LowSugarThreshold != request.LowSugarThreshold.Value;
+            thresholdsChanged |= Math.Abs(user.Settings.LowSugarThreshold - request.LowSugarThreshold.Value) > thresholdTolerance;
             user.Settings.LowSugarThreshold = request.LowSugarThreshold.Value;
         }
 
         if (request.HighSugarThreshold is not null)
         {
-            thresholdsChanged |= user.Settings.HighSugarThreshold != request.HighSugarThreshold.Value;
+            thresholdsChanged |= Math.Abs(user.Settings.HighSugarThreshold - request.HighSugarThreshold.Value) > thresholdTolerance;
             user.Settings.HighSugarThreshold = request.HighSugarThreshold.Value;
         }
 

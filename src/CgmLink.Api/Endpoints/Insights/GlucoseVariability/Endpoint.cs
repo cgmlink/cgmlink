@@ -17,6 +17,18 @@ namespace CgmLink.Api.Endpoints.Insights.GlucoseVariability;
 
 internal static class Endpoint
 {
+    private const string VarianceQuery = """
+                                         SELECT
+                                             COUNT(*) AS ReadingCount,
+                                             AVG([GlucoseLevel]) AS Mean,
+                                             STDEV([GlucoseLevel]) AS StandardDeviation
+                                         FROM
+                                             [readings]
+                                         WHERE
+                                             [UserId] = {0}
+                                             AND [Created] BETWEEN {1} AND {2};
+                                         """;
+
     internal static async Task<Results<Ok<GlucoseVariabilityResponse>, ValidationProblem, UnauthorizedHttpResult>>
         HandleAsync(
             [AsParameters] GlucoseVariabilityRequest request,
@@ -36,86 +48,81 @@ internal static class Endpoint
         var to = request.To ?? DateTimeOffset.UtcNow;
         var from = request.From ?? to.AddDays(-7);
 
-        var query = """
-                    SELECT
-                        COUNT(*) AS ReadingCount,
-                        AVG([GlucoseLevel]) AS Mean,
-                        STDEV([GlucoseLevel]) AS StandardDeviation
-                    FROM
-                        [readings]
-                    WHERE
-                        [UserId] = {0}
-                        AND [Created] BETWEEN {1} AND {2};
-                    """;
-
-        var bounds = DailyInsightRange.GetFullUtcDayBounds(from, to);
-        List<DailyInsight> aggregates = [];
-        if (bounds is not null)
-        {
-            var (firstDay, lastDay) = bounds.Value;
-            aggregates = dailyInsightsRepository
-                .GetAll(new FindOptions { IsAsNoTracking = true })
-                .Where(d => d.UserId == userId && d.DateUtc >= firstDay && d.DateUtc <= lastDay)
-                .OrderBy(d => d.DateUtc)
-                .ToList();
-        }
-
-        double mean;
-        double standardDeviation;
-
-        if (aggregates.Count == 0)
-        {
-            var stats = repository.FromSqlRaw<VarianceStats>(query, new FindOptions { IsAsNoTracking = true }, userId, from, to)
-                .AsEnumerable()
-                .FirstOrDefault();
-
-            mean = stats?.Mean ?? 0;
-            standardDeviation = stats?.StandardDeviation ?? 0;
-        }
-        else
-        {
-            var combinedCount = 0;
-            var combinedSum = 0d;
-            var combinedM2 = 0d;
-
-            foreach (var day in aggregates)
-            {
-                (combinedCount, combinedSum, combinedM2) = DailyInsightCalculator.CombineVariance(
-                    combinedCount, combinedSum, combinedM2,
-                    day.ReadingCount, day.SumGlucose, day.M2);
-            }
-
-            foreach (var window in DailyInsightRange.GetUncoveredWindows(from, to, aggregates))
-            {
-                var stats = repository.FromSqlRaw<VarianceStats>(query, new FindOptions { IsAsNoTracking = true }, userId, window.From, window.To)
-                    .AsEnumerable()
-                    .FirstOrDefault();
-
-                if (stats is { ReadingCount: > 0, Mean: not null })
-                {
-                    var rawSd = stats.StandardDeviation ?? 0;
-                    var rawM2 = stats.ReadingCount > 1 ? (stats.ReadingCount - 1) * rawSd * rawSd : 0;
-                    (combinedCount, combinedSum, combinedM2) = DailyInsightCalculator.CombineVariance(
-                        combinedCount, combinedSum, combinedM2,
-                        stats.ReadingCount, stats.Mean.Value * stats.ReadingCount, rawM2);
-                }
-            }
-
-            mean = combinedCount > 0 ? combinedSum / combinedCount : 0;
-            standardDeviation = DailyInsightCalculator.SampleStandardDeviation(combinedCount, combinedM2);
-        }
+        var aggregates = LoadAggregates(dailyInsightsRepository, userId, from, to);
+        var (mean, standardDeviation) = aggregates.Count == 0
+            ? ComputeRawStats(repository, userId, from, to)
+            : ComputeCombinedStats(repository, userId, from, to, aggregates);
 
         var coefficientOfVariation = mean > 0 ? standardDeviation / mean * 100 : 0;
 
-        var response = new GlucoseVariabilityResponse
+        return TypedResults.Ok(new GlucoseVariabilityResponse
         {
             From = from,
             To = to,
             StandardDeviation = standardDeviation,
             CoefficientOfVariation = coefficientOfVariation
-        };
+        });
+    }
 
-        return TypedResults.Ok(response);
+    private static List<DailyInsight> LoadAggregates(
+        IRepository<DailyInsight> dailyInsightsRepository, Guid userId, DateTimeOffset from, DateTimeOffset to)
+    {
+        var bounds = DailyInsightRange.GetFullUtcDayBounds(from, to);
+        if (bounds is null)
+        {
+            return [];
+        }
+
+        var (firstDay, lastDay) = bounds.Value;
+        return dailyInsightsRepository
+            .GetAll(new FindOptions { IsAsNoTracking = true })
+            .Where(d => d.UserId == userId && d.DateUtc >= firstDay && d.DateUtc <= lastDay)
+            .OrderBy(d => d.DateUtc)
+            .ToList();
+    }
+
+    private static (double Mean, double StandardDeviation) ComputeRawStats(
+        IRepository<Reading> repository, Guid userId, DateTimeOffset from, DateTimeOffset to)
+    {
+        var stats = repository.FromSqlRaw<VarianceStats>(VarianceQuery, new FindOptions { IsAsNoTracking = true }, userId, from, to)
+            .AsEnumerable()
+            .FirstOrDefault();
+
+        return (stats?.Mean ?? 0, stats?.StandardDeviation ?? 0);
+    }
+
+    private static (double Mean, double StandardDeviation) ComputeCombinedStats(
+        IRepository<Reading> repository, Guid userId, DateTimeOffset from, DateTimeOffset to, List<DailyInsight> aggregates)
+    {
+        var combinedCount = 0;
+        var combinedSum = 0d;
+        var combinedM2 = 0d;
+
+        foreach (var day in aggregates)
+        {
+            (combinedCount, combinedSum, combinedM2) = DailyInsightCalculator.CombineVariance(
+                combinedCount, combinedSum, combinedM2,
+                day.ReadingCount, day.SumGlucose, day.M2);
+        }
+
+        foreach (var window in DailyInsightRange.GetUncoveredWindows(from, to, aggregates))
+        {
+            var stats = repository.FromSqlRaw<VarianceStats>(VarianceQuery, new FindOptions { IsAsNoTracking = true }, userId, window.From, window.To)
+                .AsEnumerable()
+                .FirstOrDefault();
+
+            if (stats is { ReadingCount: > 0, Mean: not null })
+            {
+                var rawSd = stats.StandardDeviation ?? 0;
+                var rawM2 = stats.ReadingCount > 1 ? (stats.ReadingCount - 1) * rawSd * rawSd : 0;
+                (combinedCount, combinedSum, combinedM2) = DailyInsightCalculator.CombineVariance(
+                    combinedCount, combinedSum, combinedM2,
+                    stats.ReadingCount, stats.Mean.Value * stats.ReadingCount, rawM2);
+            }
+        }
+
+        var mean = combinedCount > 0 ? combinedSum / combinedCount : 0;
+        return (mean, DailyInsightCalculator.SampleStandardDeviation(combinedCount, combinedM2));
     }
 
     internal record VarianceStats

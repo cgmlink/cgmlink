@@ -40,12 +40,12 @@ internal sealed class DailyInsightCalculatorTests
         var expectedMean = all.Average();
         var expectedSd = Math.Sqrt(all.Sum(x => Math.Pow(x - expectedMean, 2)) / (all.Length - 1));
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(count, Is.EqualTo(all.Length));
             Assert.That(sum / count, Is.EqualTo(expectedMean).Within(1e-9));
             Assert.That(DailyInsightCalculator.SampleStandardDeviation(count, m2), Is.EqualTo(expectedSd).Within(1e-9));
-        });
+        }
     }
 
     [Test]
@@ -85,11 +85,11 @@ internal sealed class DailyInsightCalculatorTests
 
         var (hypos, longestInRange) = DailyInsightCalculator.StitchHypoStreaks([d1, d2, d3]);
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(hypos, Is.EqualTo(1), "Midnight-spanning hypo should count as one event.");
             Assert.That(longestInRange, Is.EqualTo(380), "200 min on Day 2 + 180 min on Day 3 should stitch into 380 min.");
-        });
+        }
     }
 
     [Test]
@@ -113,7 +113,7 @@ internal sealed class DailyInsightCalculatorTests
 
         var buckets = DailyInsightCalculator.ParseHourlyBuckets(result.HourlyBucketsJson);
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(buckets, Has.Count.EqualTo(2));
             Assert.That(buckets.Single(b => b.H == 6), Is.EqualTo(new DailyInsightCalculator.HourlyBucket(6, 12.0, 2)));
@@ -124,7 +124,7 @@ internal sealed class DailyInsightCalculatorTests
             Assert.That(result.TotalBolusUnits, Is.EqualTo(4m));
             Assert.That(result.IcrRatioSum, Is.EqualTo(10m));
             Assert.That(result.IcrTreatmentCount, Is.EqualTo(1));
-        });
+        }
     }
 
     [Test]
@@ -146,11 +146,11 @@ internal sealed class DailyInsightCalculatorTests
             snapshotModel.GetRelationalModel(),
             designTimeModel.GetRelationalModel());
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(dailyEntity.GetTableName(), Is.EqualTo("daily_insights"));
             Assert.That(dailyEntity.GetIndexes().Any(i => i.IsUnique && i.Properties.Select(p => p.Name).SequenceEqual(["UserId", "DateUtc"])), Is.True);
             Assert.That(hasDifferences, Is.False, "CgmLinkDbContextModelSnapshot must match CgmLinkDbContext with no pending model changes.");
-        });
+        }
     }
 }

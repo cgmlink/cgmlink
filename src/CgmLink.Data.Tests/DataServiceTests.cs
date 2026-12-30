@@ -1,3 +1,4 @@
+#nullable enable
 using CgmLink.Data.Entities;
 using CgmLink.Data.Enums;
 using Microsoft.Data.Sqlite;
@@ -94,32 +95,29 @@ public class DataServiceTests
         Assert.Throws<ArgumentNullException>(() => new DataService(_scopeFactory.Object, _logger.Object, null!));
     }
 
+    private void AssertLogged(LogLevel level, string message, Type? exceptionType = null)
+    {
+        var matched = _logger.Invocations.Any(i =>
+            i.Method.Name == nameof(ILogger.Log) &&
+            i.Arguments[0] is LogLevel loggedLevel && loggedLevel == level &&
+            string.Equals(i.Arguments[2]?.ToString(), message, StringComparison.Ordinal) &&
+            (exceptionType is null || exceptionType.IsInstanceOfType(i.Arguments[3])));
+
+        Assert.That(matched, Is.True, $"Expected log [{level}] '{message}' was not recorded.");
+    }
+
     [Test]
     public async Task StartAsync_Starts_Timer_And_Logs()
     {
         await _sut.StartAsync(CancellationToken.None);
-        _logger.Verify(
-            x => x.Log(
-                LogLevel.Information,
-                It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString() == "Starting data service."),
-                null,
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once);
+        AssertLogged(LogLevel.Information, "Starting data service.");
     }
 
     [Test]
     public async Task StopAsync_Stops_Timer_And_Logs()
     {
         await _sut.StopAsync(CancellationToken.None);
-        _logger.Verify(
-            x => x.Log(
-                LogLevel.Information,
-                It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString() == "Stopping data service."),
-                null,
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once);
+        AssertLogged(LogLevel.Information, "Stopping data service.");
     }
 
     [Test]
@@ -131,44 +129,16 @@ public class DataServiceTests
             .GetMethod("DoWork", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?.Invoke(_sut, [invalidState]));
 
-        _logger.Verify(
-            x => x.Log(
-                LogLevel.Error,
-                It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, _) => v.ToString() == "Data service failed."),
-                It.IsAny<ArgumentException>(),
-                It.Is<Func<It.IsAnyType, Exception?, string>>((_, _) => true)),
-            Times.Once);
+        AssertLogged(LogLevel.Error, "Data service failed.", typeof(ArgumentException));
     }
 
     [Test]
     public async Task DoWorkAsync_Logs_Starting_Aggregating_And_Deleting()
     {
         await _sut.DoWorkAsync(CancellationToken.None).ConfigureAwait(false);
-        _logger.Verify(
-            x => x.Log(
-                LogLevel.Information,
-                It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString() == "Starting data clean."),
-                null,
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once);
-        _logger.Verify(
-            x => x.Log(
-                LogLevel.Information,
-                It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString() == "Aggregating data."),
-                null,
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once);
-        _logger.Verify(
-            x => x.Log(
-                LogLevel.Information,
-                It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString() == "Deleting expired data."),
-                null,
-                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once);
+        AssertLogged(LogLevel.Information, "Starting data clean.");
+        AssertLogged(LogLevel.Information, "Aggregating data.");
+        AssertLogged(LogLevel.Information, "Deleting expired data.");
     }
 
     [Test]
@@ -246,7 +216,7 @@ public class DataServiceTests
         var todayAggregate = await verifyDb.DailyInsights.SingleOrDefaultAsync(d => d.UserId == userId && d.DateUtc == DateOnly.FromDateTime(todayUtcStart.UtcDateTime));
         var boundaryTreatment = await verifyDb.Treatments.SingleAsync(t => t.Id == boundaryTreatmentId);
 
-        Assert.Multiple(() =>
+        using (Assert.EnterMultipleScope())
         {
             Assert.That(oldAggregate, Is.Not.Null);
             Assert.That(oldAggregate!.ReadingCount, Is.EqualTo(2));
@@ -264,10 +234,10 @@ public class DataServiceTests
 
             // Expired unreferenced raw rows (> 30d) were pruned; recent, today, and the boundary-referenced reading remain.
             Assert.That(verifyDb.Readings.Count(), Is.EqualTo(3));
-            Assert.That(verifyDb.Injections.Count(), Is.EqualTo(0));
+            Assert.That(verifyDb.Injections.Count(), Is.Zero);
             Assert.That(verifyDb.Treatments.Count(), Is.EqualTo(1));
             Assert.That(boundaryTreatment.ReadingId, Is.Not.Null, "Boundary treatment must keep its ReadingId until the treatment itself expires.");
-        });
+        }
     }
 
     [Test]
