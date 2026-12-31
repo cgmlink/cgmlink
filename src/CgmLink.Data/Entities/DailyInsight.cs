@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Diagnostics.CodeAnalysis;
+using Microsoft.EntityFrameworkCore;
 
 namespace CgmLink.Data.Entities;
 
@@ -10,6 +11,7 @@ namespace CgmLink.Data.Entities;
 /// </summary>
 [ExcludeFromCodeCoverage]
 [Table("daily_insights")]
+[Index(nameof(UserId), nameof(DateUtc), IsUnique = true)]
 public class DailyInsight
 {
     [Key]
@@ -70,6 +72,7 @@ public class DailyInsight
 
     public decimal TotalBolusUnits { get; set; }
 
+    [Precision(18, 6)]
     public decimal IcrRatioSum { get; set; }
 
     public int IcrTreatmentCount { get; set; }
