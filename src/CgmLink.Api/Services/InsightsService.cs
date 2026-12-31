@@ -19,52 +19,118 @@ public sealed class InsightsService : IInsightsService
 {
     private readonly IRepository<Treatment> _treatmentsRepository;
     private readonly IRepository<Reading> _readingsRepository;
+    private readonly IRepository<DailyInsight> _dailyInsightsRepository;
     private readonly MealGlucoseSettings _mealGlucoseSettings;
 
-    public InsightsService(IRepository<Treatment> treatmentsRepository, IRepository<Reading> readingsRepository,
+    public InsightsService(
+        IRepository<Treatment> treatmentsRepository,
+        IRepository<Reading> readingsRepository,
+        IRepository<DailyInsight> dailyInsightsRepository,
         IOptions<MealGlucoseSettings> mealGlucoseSettings)
     {
         _treatmentsRepository = treatmentsRepository;
         _readingsRepository = readingsRepository;
+        _dailyInsightsRepository = dailyInsightsRepository;
         _mealGlucoseSettings = mealGlucoseSettings.Value;
+    }
+
+    private async Task<DailyPartition> LoadDailyPartitionAsync(
+        Guid userId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
+    {
+        var bounds = DailyInsightRange.GetFullUtcDayBounds(from, to);
+        List<DailyInsight> aggregates = [];
+        if (bounds is not null)
+        {
+            var (firstDay, lastDay) = bounds.Value;
+            aggregates = await _dailyInsightsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
+                .Where(d => d.UserId == userId && d.DateUtc >= firstDay && d.DateUtc <= lastDay)
+                .OrderBy(d => d.DateUtc)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return new DailyPartition(aggregates, DailyInsightRange.GetUncoveredWindows(from, to, aggregates));
     }
 
     public async Task<TotalNutritionResponse> GetTotalNutritionAsync(
         Guid userId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken = default)
     {
-        var totals = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
-            .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= from && t.Created <= to)
-            .GroupBy(t => 1)
-            .Select(group => new TotalNutritionResponse
-            {
-                TotalCalories = group.Sum(t => t.Calories),
-                TotalCarbs = group.Sum(t => t.Carbs),
-                TotalProtein = group.Sum(t => t.Protein),
-                TotalFat = group.Sum(t => t.Fat),
-            })
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var (aggregates, rawWindows) = await LoadDailyPartitionAsync(userId, from, to, cancellationToken).ConfigureAwait(false);
 
-        return totals ?? new TotalNutritionResponse();
+        var totalCalories = aggregates.Sum(d => d.TotalCalories);
+        var totalCarbs = aggregates.Sum(d => d.TotalCarbs);
+        var totalProtein = aggregates.Sum(d => d.TotalProtein);
+        var totalFat = aggregates.Sum(d => d.TotalFat);
+
+        foreach (var window in rawWindows)
+        {
+            var totals = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
+                .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= window.From && t.Created <= window.To)
+                .GroupBy(t => 1)
+                .Select(group => new TotalNutritionResponse
+                {
+                    TotalCalories = group.Sum(t => t.Calories),
+                    TotalCarbs = group.Sum(t => t.Carbs),
+                    TotalProtein = group.Sum(t => t.Protein),
+                    TotalFat = group.Sum(t => t.Fat),
+                })
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+
+            if (totals is not null)
+            {
+                totalCalories += totals.TotalCalories;
+                totalCarbs += totals.TotalCarbs;
+                totalProtein += totals.TotalProtein;
+                totalFat += totals.TotalFat;
+            }
+        }
+
+        return new TotalNutritionResponse
+        {
+            TotalCalories = totalCalories,
+            TotalCarbs = totalCarbs,
+            TotalProtein = totalProtein,
+            TotalFat = totalFat,
+        };
     }
 
     public async Task<AverageNutritionResponse> GetAverageNutritionAsync(
         Guid userId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken = default)
     {
-        var nutrition = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
-            .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= from && t.Created <= to)
-            .Where(t => t.Meals.Any() || t.Ingredients.Any() || t.NutritionIngredients.Any())
-            .Select(t => new { t.Created, t.Calories, t.Carbs, t.Protein, t.Fat })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var (aggregates, rawWindows) = await LoadDailyPartitionAsync(userId, from, to, cancellationToken).ConfigureAwait(false);
 
-        var dailyNutrition = nutrition.GroupBy(t => t.Created.ToOffset(to.Offset).Date)
+        var dailyNutrition = aggregates
+            .Where(d => d.HasFoodTreatment)
+            .Select(d => new AverageNutritionResponse
+            {
+                Calories = d.TotalCalories,
+                Carbs = d.TotalCarbs,
+                Protein = d.TotalProtein,
+                Fat = d.TotalFat,
+            })
+            .ToList();
+
+        var rawItems = new List<RawNutritionEntry>();
+        foreach (var window in rawWindows)
+        {
+            var nutrition = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
+                .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= window.From && t.Created <= window.To)
+                .Where(t => t.Meals.Any() || t.Ingredients.Any() || t.NutritionIngredients.Any())
+                .Select(t => new RawNutritionEntry(t.Created, t.Calories, t.Carbs, t.Protein, t.Fat))
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+            rawItems.AddRange(nutrition);
+        }
+
+        dailyNutrition.AddRange(rawItems
+            .GroupBy(t => t.Created.ToOffset(to.Offset).Date)
             .Select(group => new AverageNutritionResponse
             {
                 Calories = group.Sum(t => t.Calories),
                 Carbs = group.Sum(t => t.Carbs),
                 Protein = group.Sum(t => t.Protein),
                 Fat = group.Sum(t => t.Fat),
-            })
-            .ToList();
+            }));
 
         return dailyNutrition.Count == 0 ? new AverageNutritionResponse() : new AverageNutritionResponse
         {
@@ -78,35 +144,60 @@ public sealed class InsightsService : IInsightsService
     public async Task<InsulinInsightsResponse> GetInsulinInsightsAsync(
         Guid userId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken = default)
     {
-        var totals = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
-            .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= from && t.Created <= to)
-            .Where(t => t.Injection != null && t.Injection.UserId == userId &&
-                t.Injection.Insulin != null &&
-                (t.Injection.Insulin.UserId == null || t.Injection.Insulin.UserId == userId))
-            .GroupBy(t => t.Injection!.Insulin!.Type)
-            .Select(group => new { Type = group.Key, Units = group.Sum(t => t.Injection!.Units) })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var (aggregates, rawWindows) = await LoadDailyPartitionAsync(userId, from, to, cancellationToken).ConfigureAwait(false);
+
+        var totalBasal = aggregates.Sum(d => d.TotalBasalUnits);
+        var totalBolus = aggregates.Sum(d => d.TotalBolusUnits);
+
+        foreach (var window in rawWindows)
+        {
+            var totals = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
+                .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= window.From && t.Created <= window.To)
+                .Where(t => t.Injection != null && t.Injection.UserId == userId &&
+                    t.Injection.Insulin != null &&
+                    (t.Injection.Insulin.UserId == null || t.Injection.Insulin.UserId == userId))
+                .GroupBy(t => t.Injection!.Insulin!.Type)
+                .Select(group => new { Type = group.Key, Units = group.Sum(t => t.Injection!.Units) })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+            totalBasal += totals.FirstOrDefault(x => x.Type == InsulinType.Basal)?.Units ?? 0m;
+            totalBolus += totals.FirstOrDefault(x => x.Type == InsulinType.Bolus)?.Units ?? 0m;
+        }
 
         return new InsulinInsightsResponse
         {
-            TotalBasalUnits = totals.FirstOrDefault(x => x.Type == InsulinType.Basal)?.Units ?? 0m,
-            TotalBolusUnits = totals.FirstOrDefault(x => x.Type == InsulinType.Bolus)?.Units ?? 0m,
+            TotalBasalUnits = totalBasal,
+            TotalBolusUnits = totalBolus,
         };
     }
 
     public async Task<decimal?> GetInsulinToCarbRatioAsync(
         Guid userId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken = default)
     {
-        var treatments = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
-            .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= from && t.Created <= to)
-            .Where(t => t.Meals.Any() || t.Ingredients.Any() || t.NutritionIngredients.Any())
-            .Where(t => t.Injection != null && t.Injection.UserId == userId && t.Injection.Units > 0 &&
-                t.Injection.Insulin != null && t.Injection.Insulin.Type == InsulinType.Bolus &&
-                (t.Injection.Insulin.UserId == null || t.Injection.Insulin.UserId == userId))
-            .Select(t => new { t.Carbs, t.Injection!.Units })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var (aggregates, rawWindows) = await LoadDailyPartitionAsync(userId, from, to, cancellationToken).ConfigureAwait(false);
 
-        return treatments.Count == 0 ? null : treatments.Average(t => t.Carbs / t.Units);
+        var ratioSum = aggregates.Sum(d => d.IcrRatioSum);
+        var count = aggregates.Sum(d => d.IcrTreatmentCount);
+
+        foreach (var window in rawWindows)
+        {
+            var treatments = await _treatmentsRepository.GetAll(new FindOptions { IsAsNoTracking = true })
+                .Where(t => t.UserId == userId && t.Deleted == null && t.Created >= window.From && t.Created <= window.To)
+                .Where(t => t.Meals.Any() || t.Ingredients.Any() || t.NutritionIngredients.Any())
+                .Where(t => t.Injection != null && t.Injection.UserId == userId && t.Injection.Units > 0 &&
+                    t.Injection.Insulin != null && t.Injection.Insulin.Type == InsulinType.Bolus &&
+                    (t.Injection.Insulin.UserId == null || t.Injection.Insulin.UserId == userId))
+                .Select(t => new { t.Carbs, t.Injection!.Units })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+            foreach (var t in treatments)
+            {
+                ratioSum += t.Carbs / t.Units;
+                count++;
+            }
+        }
+
+        return count == 0 ? null : ratioSum / count;
     }
 
     public async Task<List<MealGlucoseResponse>> GetMealGlucoseAsync(
@@ -244,4 +335,8 @@ public sealed class InsightsService : IInsightsService
     }
 
     private sealed record GlucoseSample(DateTimeOffset Created, double GlucoseLevel);
+
+    private sealed record DailyPartition(List<DailyInsight> Aggregates, List<DailyInsightRange.TimeWindow> RawWindows);
+
+    private sealed record RawNutritionEntry(DateTimeOffset Created, decimal Calories, decimal Carbs, decimal Protein, decimal Fat);
 }

@@ -7,5 +7,4 @@ public class DataServiceOptions
 {
     [Required] public TimeSpan RunInterval { get; set; }
     [Required] public int DataAggregationAge { get; set; } = 30;
-    [Required] public int DataExpireAge { get; set; } = 90;
 }

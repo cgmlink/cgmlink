@@ -2,6 +2,7 @@
 using FluentValidation.Results;
 using CgmLink.Api.Endpoints.Insights.TimeInRange;
 using CgmLink.Api.Models;
+using CgmLink.Data.Entities;
 using CgmLink.Data.Repository;
 using CgmLink.Identity.Authentication;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -21,6 +22,7 @@ internal sealed class TimeInRangeEndpointTests
     private Mock<IValidator<TimeInRangeRequest>> _validatorMock;
     private Mock<ICurrentUser> _currentUserMock;
     private Mock<IRepository<GlucoseRange>> _repositoryMock;
+    private Mock<IRepository<DailyInsight>> _dailyInsightsMock;
     private CancellationToken _cancellationToken;
 
     [SetUp]
@@ -29,6 +31,9 @@ internal sealed class TimeInRangeEndpointTests
         _validatorMock = new Mock<IValidator<TimeInRangeRequest>>();
         _currentUserMock = new Mock<ICurrentUser>();
         _repositoryMock = new Mock<IRepository<GlucoseRange>>();
+        _dailyInsightsMock = new Mock<IRepository<DailyInsight>>();
+        _dailyInsightsMock.Setup(r => r.GetAll(It.IsAny<FindOptions>()))
+            .Returns(Enumerable.Empty<DailyInsight>().AsQueryable());
         _cancellationToken = CancellationToken.None;
     }
 
@@ -51,7 +56,7 @@ internal sealed class TimeInRangeEndpointTests
         _repositoryMock.Setup(x => x.FromSqlRaw<GlucoseRange>(It.IsAny<string>(), It.IsAny<FindOptions>(), userId, request.From, request.To, It.IsAny<double>(), It.IsAny<double>()))
             .Returns(glucoseRanges.AsQueryable());
 
-        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _cancellationToken);
+        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object, _cancellationToken);
 
         Assert.That(result.Result, Is.InstanceOf<Ok<TimeInRangeResponse>>());
         var okResult = (Ok<TimeInRangeResponse>)result.Result;
@@ -72,7 +77,7 @@ internal sealed class TimeInRangeEndpointTests
         _currentUserMock.Setup(x => x.GetUserId()).Returns(userId);
         _validatorMock.Setup(x => x.ValidateAsync(request, _cancellationToken)).ReturnsAsync(validationResult);
 
-        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _cancellationToken);
+        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object, _cancellationToken);
 
         Assert.That(result.Result, Is.InstanceOf<ValidationProblem>());
     }
@@ -93,7 +98,7 @@ internal sealed class TimeInRangeEndpointTests
              It.IsAny<object[]>())).Returns(glucoseRanges.AsQueryable());
 
         var before = DateTimeOffset.UtcNow;
-        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _cancellationToken).ConfigureAwait(false);
+        var result = await Endpoint.HandleAsync(request, _validatorMock.Object, _currentUserMock.Object, _repositoryMock.Object, _dailyInsightsMock.Object, _cancellationToken).ConfigureAwait(false);
         var after = DateTimeOffset.UtcNow;
 
         Assert.That(result.Result, Is.InstanceOf<Ok<TimeInRangeResponse>>());

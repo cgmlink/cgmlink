@@ -1,11 +1,15 @@
 ﻿using FluentValidation;
 using CgmLink.Api.Models;
+using CgmLink.Api.Services;
+using CgmLink.Data;
+using CgmLink.Data.Entities;
 using CgmLink.Data.Repository;
 using CgmLink.Identity.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,26 +21,7 @@ internal static class Endpoint
     private const double HighGlucoseThresholdOffset = 3d;
     private const double MaxGlucoseLevel = double.MaxValue;
 
-    internal static async Task<Results<Ok<TimeInRangeResponse>, ValidationProblem, UnauthorizedHttpResult>>
-        HandleAsync(
-            [AsParameters] TimeInRangeRequest request,
-            [FromServices] IValidator<TimeInRangeRequest> validator,
-            [FromServices] ICurrentUser currentUser,
-            [FromServices] IRepository<GlucoseRange> rangeRepository,
-            CancellationToken cancellationToken)
-    {
-        var userId = currentUser.GetUserId();
-
-        var to = request.To ?? DateTimeOffset.UtcNow;
-        var from = request.From ?? new DateTimeOffset(to.Date, to.Offset);
-
-        var validationResult = await validator.ValidateAsync(request, cancellationToken).ConfigureAwait(false);
-        if (!validationResult.IsValid)
-        {
-            return TypedResults.ValidationProblem(validationResult.ToDictionary());
-        }
-
-        var sqlQuery = @"
+    private const string TimeInRangeQuery = @"
         WITH UserTargets AS (
             SELECT LowSugarThreshold, HighSugarThreshold
             FROM user_settings
@@ -97,17 +82,112 @@ internal static class Endpoint
         GROUP BY ar.RangeID, ut.LowSugarThreshold, ut.HighSugarThreshold, td.Total
         ORDER BY ar.RangeID;";
 
-        var results = rangeRepository.FromSqlRaw<GlucoseRange>(sqlQuery, new FindOptions { IsAsNoTracking = true }, userId, from, to, HighGlucoseThresholdOffset, MaxGlucoseLevel)
-            .AsEnumerable()
-            .ToList();
+    internal static async Task<Results<Ok<TimeInRangeResponse>, ValidationProblem, UnauthorizedHttpResult>>
+        HandleAsync(
+            [AsParameters] TimeInRangeRequest request,
+            [FromServices] IValidator<TimeInRangeRequest> validator,
+            [FromServices] ICurrentUser currentUser,
+            [FromServices] IRepository<GlucoseRange> rangeRepository,
+            [FromServices] IRepository<DailyInsight> dailyInsightsRepository,
+            CancellationToken cancellationToken)
+    {
+        var userId = currentUser.GetUserId();
+        var to = request.To ?? DateTimeOffset.UtcNow;
+        var from = request.From ?? new DateTimeOffset(to.Date, to.Offset);
 
-        var response = new TimeInRangeResponse
+        var validationResult = await validator.ValidateAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!validationResult.IsValid)
+        {
+            return TypedResults.ValidationProblem(validationResult.ToDictionary());
+        }
+
+        var aggregates = DailyInsightRange.LoadAggregates(dailyInsightsRepository, userId, from, to);
+        var results = aggregates.Count == 0
+            ? QueryRawRanges(rangeRepository, userId, from, to)
+            : CombineRanges(rangeRepository, userId, from, to, aggregates);
+
+        return TypedResults.Ok(new TimeInRangeResponse
         {
             To = to,
             From = from,
             Ranges = results
+        });
+    }
+
+    private static List<GlucoseRange> QueryRawRanges(
+        IRepository<GlucoseRange> rangeRepository, Guid userId, DateTimeOffset from, DateTimeOffset to)
+    {
+        return rangeRepository.FromSqlRaw<GlucoseRange>(
+                TimeInRangeQuery, new FindOptions { IsAsNoTracking = true }, userId, from, to, HighGlucoseThresholdOffset, MaxGlucoseLevel)
+            .AsEnumerable()
+            .ToList();
+    }
+
+    private static List<GlucoseRange> CombineRanges(
+        IRepository<GlucoseRange> rangeRepository, Guid userId, DateTimeOffset from, DateTimeOffset to, List<DailyInsight> aggregates)
+    {
+        var minutesByRange = new[]
+        {
+            aggregates.Sum(d => d.MinutesLow),
+            aggregates.Sum(d => d.MinutesInRange),
+            aggregates.Sum(d => d.MinutesHigh),
+            aggregates.Sum(d => d.MinutesVeryHigh),
         };
 
-        return TypedResults.Ok(response);
+        List<GlucoseRange>? templateRanges = null;
+        foreach (var window in DailyInsightRange.GetUncoveredWindows(from, to, aggregates))
+        {
+            var rawRanges = QueryRawRanges(rangeRepository, userId, window.From, window.To);
+            if (templateRanges is null && rawRanges.Count == 4)
+            {
+                templateRanges = rawRanges;
+            }
+
+            foreach (var range in rawRanges.Where(r => r.RangeId is >= 0 and < 4))
+            {
+                minutesByRange[range.RangeId] += range.TotalMinutes;
+            }
+        }
+
+        templateRanges ??= LoadFallbackTemplateRanges(rangeRepository, userId);
+
+        var totalMinutes = minutesByRange.Sum();
+        return templateRanges
+            .OrderBy(r => r.RangeId)
+            .Select(r => new GlucoseRange
+            {
+                RangeId = r.RangeId,
+                TotalMinutes = minutesByRange[r.RangeId],
+                Percentage = totalMinutes > 0 ? minutesByRange[r.RangeId] * 100.0m / totalMinutes : 0m,
+                RangeMin = r.RangeMin,
+                RangeMax = r.RangeMax,
+            })
+            .ToList();
+    }
+
+    private static List<GlucoseRange> LoadFallbackTemplateRanges(
+        IRepository<GlucoseRange> rangeRepository, Guid userId)
+    {
+        var thresholds = rangeRepository.FromSqlRaw<UserTargetThresholds>(
+                "SELECT LowSugarThreshold, HighSugarThreshold FROM user_settings WHERE UserId = {0}",
+                new FindOptions { IsAsNoTracking = true }, userId)
+            .AsEnumerable()
+            .FirstOrDefault();
+
+        var low = thresholds?.LowSugarThreshold ?? DailyInsightCalculator.DefaultLowSugarThreshold;
+        var high = thresholds?.HighSugarThreshold ?? DailyInsightCalculator.DefaultHighSugarThreshold;
+        return
+        [
+            new GlucoseRange { RangeId = 0, TotalMinutes = 0, Percentage = 0m, RangeMin = 0, RangeMax = low },
+            new GlucoseRange { RangeId = 1, TotalMinutes = 0, Percentage = 0m, RangeMin = low, RangeMax = high },
+            new GlucoseRange { RangeId = 2, TotalMinutes = 0, Percentage = 0m, RangeMin = high, RangeMax = high + HighGlucoseThresholdOffset },
+            new GlucoseRange { RangeId = 3, TotalMinutes = 0, Percentage = 0m, RangeMin = high + HighGlucoseThresholdOffset, RangeMax = MaxGlucoseLevel },
+        ];
+    }
+
+    internal record UserTargetThresholds
+    {
+        public double LowSugarThreshold { get; init; }
+        public double HighSugarThreshold { get; init; }
     }
 }

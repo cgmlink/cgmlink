@@ -4,10 +4,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using CgmLink.Api.Endpoints.Settings.PatchUser;
 using CgmLink.AspNetCore.Exceptions;
+using CgmLink.Data;
 using CgmLink.Data.Entities;
 using CgmLink.Data.Repository;
 using CgmLink.Identity.Authentication;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.Options;
 using Moq;
 using NUnit.Framework;
 
@@ -18,6 +20,8 @@ public class EndpointTests
 {
     private Mock<ICurrentUser> _currentUserMock;
     private Mock<IRepository<Data.Entities.User>> _userRepositoryMock;
+    private Mock<IRepository<DailyInsight>> _dailyInsightsRepositoryMock;
+    private IOptions<DataServiceOptions> _dataServiceOptions;
     private UserSettingsPatchRequest.Validator _validator;
 
     [SetUp]
@@ -25,6 +29,8 @@ public class EndpointTests
     {
         _currentUserMock = new Mock<ICurrentUser>();
         _userRepositoryMock = new Mock<IRepository<Data.Entities.User>>();
+        _dailyInsightsRepositoryMock = new Mock<IRepository<DailyInsight>>();
+        _dataServiceOptions = Options.Create(new DataServiceOptions { DataAggregationAge = 30 });
         _validator = new UserSettingsPatchRequest.Validator();
     }
 
@@ -61,7 +67,7 @@ public class EndpointTests
             .Setup(repo => repo.UpdateAsync(It.IsAny<Data.Entities.User>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _validator, request,
+        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _dailyInsightsRepositoryMock.Object, _dataServiceOptions, _validator, request,
             CancellationToken.None);
 
         Assert.Multiple(() =>
@@ -78,6 +84,10 @@ public class EndpointTests
             Assert.That(user.Settings.InsulinSensitivityFactor, Is.EqualTo(2.5));
             Assert.That(user.Settings.InsulinToCarbRatio, Is.EqualTo(12.0));
         });
+
+        _dailyInsightsRepositoryMock.Verify(
+            repo => repo.DeleteManyAsync(It.IsAny<Expression<Func<DailyInsight, bool>>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Test]
@@ -92,7 +102,7 @@ public class EndpointTests
             .ReturnsAsync((Data.Entities.User)null);
 
         Assert.That(() =>
-                Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _validator, request,
+                Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _dailyInsightsRepositoryMock.Object, _dataServiceOptions, _validator, request,
                     CancellationToken.None),
             Throws.InstanceOf<UnauthorizedException>().With.Message.EqualTo("USER_NOT_LOGGED_IN"));
     }
@@ -118,7 +128,7 @@ public class EndpointTests
             .Setup(repo => repo.UpdateAsync(It.IsAny<Data.Entities.User>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _validator, request,
+        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _dailyInsightsRepositoryMock.Object, _dataServiceOptions, _validator, request,
             CancellationToken.None);
 
         Assert.Multiple(() =>
@@ -126,6 +136,10 @@ public class EndpointTests
             Assert.That(result.Result, Is.InstanceOf<NoContent>());
             Assert.That(user.Settings, Is.Not.Null);
         });
+
+        _dailyInsightsRepositoryMock.Verify(
+            repo => repo.DeleteManyAsync(It.IsAny<Expression<Func<DailyInsight, bool>>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [TestCase(0.0, 10.0)]
@@ -143,7 +157,7 @@ public class EndpointTests
             InsulinToCarbRatio = insulinToCarbRatio
         };
 
-        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _validator, request,
+        var result = await Endpoint.HandleAsync(_currentUserMock.Object, _userRepositoryMock.Object, _dailyInsightsRepositoryMock.Object, _dataServiceOptions, _validator, request,
             CancellationToken.None);
 
         Assert.That(result.Result, Is.InstanceOf<ValidationProblem>());

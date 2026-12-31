@@ -295,7 +295,10 @@ public sealed class MealGlucoseServiceTests
         var readingRepository = new Mock<IRepository<Reading>>();
         readingRepository.Setup(r => r.GetAll(It.IsAny<FindOptions>()))
             .Returns(new TestAsyncEnumerable<Reading>(readings));
-        return (new InsightsService(treatmentRepository.Object, readingRepository.Object, Options.Create(settings)), readingRepository);
+        var dailyInsightsRepository = new Mock<IRepository<DailyInsight>>();
+        dailyInsightsRepository.Setup(r => r.GetAll(It.IsAny<FindOptions>()))
+            .Returns(new TestAsyncEnumerable<DailyInsight>([]));
+        return (new InsightsService(treatmentRepository.Object, readingRepository.Object, dailyInsightsRepository.Object, Options.Create(settings)), readingRepository);
     }
 
     private Treatment Food(DateTimeOffset created, Insulin insulin = null)
