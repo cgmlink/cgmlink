@@ -35,17 +35,7 @@ internal static class Endpoint
             return TypedResults.ValidationProblem(validationResult.ToDictionary());
         }
 
-        var bounds = DailyInsightRange.GetFullUtcDayBounds(from, to);
-        List<DailyInsight> aggregates = [];
-        if (bounds is not null)
-        {
-            var (firstDay, lastDay) = bounds.Value;
-            aggregates = dailyInsightsRepository
-                .GetAll(new FindOptions { IsAsNoTracking = true })
-                .Where(d => d.UserId == userId && d.DateUtc >= firstDay && d.DateUtc <= lastDay)
-                .OrderBy(d => d.DateUtc)
-                .ToList();
-        }
+        var aggregates = DailyInsightRange.LoadAggregates(dailyInsightsRepository, userId, from, to);
 
         var totalSum = aggregates.Sum(d => d.SumGlucose);
         var totalCount = aggregates.Sum(d => d.ReadingCount);

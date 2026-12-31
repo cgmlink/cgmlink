@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CgmLink.Data.Entities;
 using CgmLink.Data.Enums;
 
@@ -24,7 +25,10 @@ public static class DailyInsightCalculator
         InsulinType? InsulinType,
         decimal? InsulinUnits);
 
-    public sealed record HourlyBucket(int H, double S, int C);
+    public sealed record HourlyBucket(
+        [property: JsonPropertyName("h")] int Hour,
+        [property: JsonPropertyName("s")] double Sum,
+        [property: JsonPropertyName("c")] int Count);
 
     public static DailyInsight Compute(
         Guid userId,

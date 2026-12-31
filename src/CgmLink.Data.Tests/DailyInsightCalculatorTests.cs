@@ -116,8 +116,8 @@ internal sealed class DailyInsightCalculatorTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(buckets, Has.Count.EqualTo(2));
-            Assert.That(buckets.Single(b => b.H == 6), Is.EqualTo(new DailyInsightCalculator.HourlyBucket(6, 12.0, 2)));
-            Assert.That(buckets.Single(b => b.H == 14), Is.EqualTo(new DailyInsightCalculator.HourlyBucket(14, 9.0, 1)));
+            Assert.That(buckets.Single(b => b.Hour == 6), Is.EqualTo(new DailyInsightCalculator.HourlyBucket(6, 12.0, 2)));
+            Assert.That(buckets.Single(b => b.Hour == 14), Is.EqualTo(new DailyInsightCalculator.HourlyBucket(14, 9.0, 1)));
             Assert.That(result.TotalCalories, Is.EqualTo(400m));
             Assert.That(result.HasFoodTreatment, Is.True);
             Assert.That(result.TotalBasalUnits, Is.EqualTo(18m));

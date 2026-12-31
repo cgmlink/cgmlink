@@ -1,12 +1,34 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CgmLink.Data.Entities;
+using CgmLink.Data.Repository;
 
 namespace CgmLink.Api.Services;
 
 internal static class DailyInsightRange
 {
     internal readonly record struct TimeWindow(DateTimeOffset From, DateTimeOffset To);
+
+    internal static List<DailyInsight> LoadAggregates(
+        IRepository<DailyInsight> dailyInsightsRepository,
+        Guid userId,
+        DateTimeOffset from,
+        DateTimeOffset to)
+    {
+        var bounds = GetFullUtcDayBounds(from, to);
+        if (bounds is null)
+        {
+            return [];
+        }
+
+        var (firstDay, lastDay) = bounds.Value;
+        return dailyInsightsRepository
+            .GetAll(new FindOptions { IsAsNoTracking = true })
+            .Where(d => d.UserId == userId && d.DateUtc >= firstDay && d.DateUtc <= lastDay)
+            .OrderBy(d => d.DateUtc)
+            .ToList();
+    }
 
     /// <summary>
     /// Returns the inclusive range of completed UTC days strictly inside [from, to] (before todayUtc).

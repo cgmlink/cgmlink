@@ -83,17 +83,7 @@ internal static class Endpoint
                         (SELECT COALESCE(MAX(TotalMinutes), 0) FROM Episodes WHERE RangeGroup = 1) AS LongestStreakInRangeMinutes;
                     """;
 
-        var bounds = DailyInsightRange.GetFullUtcDayBounds(from, to);
-        List<DailyInsight> aggregates = [];
-        if (bounds is not null)
-        {
-            var (firstDay, lastDay) = bounds.Value;
-            aggregates = dailyInsightsRepository
-                .GetAll(new FindOptions { IsAsNoTracking = true })
-                .Where(d => d.UserId == userId && d.DateUtc >= firstDay && d.DateUtc <= lastDay)
-                .OrderBy(d => d.DateUtc)
-                .ToList();
-        }
+        var aggregates = DailyInsightRange.LoadAggregates(dailyInsightsRepository, userId, from, to);
 
         // shortcut: streaks crossing between an aggregated UTC day and a raw partial edge day split at UTC midnight
         var (hypoEventCount, longestStreak) = DailyInsightCalculator.StitchHypoStreaks(aggregates);

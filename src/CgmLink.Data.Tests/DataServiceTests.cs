@@ -1,4 +1,3 @@
-#nullable enable
 using CgmLink.Data.Entities;
 using CgmLink.Data.Enums;
 using Microsoft.Data.Sqlite;
@@ -95,7 +94,7 @@ public class DataServiceTests
         Assert.Throws<ArgumentNullException>(() => new DataService(_scopeFactory.Object, _logger.Object, null!));
     }
 
-    private void AssertLogged(LogLevel level, string message, Type? exceptionType = null)
+    private void AssertLogged(LogLevel level, string message, Type exceptionType = null)
     {
         var matched = _logger.Invocations.Any(i =>
             i.Method.Name == nameof(ILogger.Log) &&

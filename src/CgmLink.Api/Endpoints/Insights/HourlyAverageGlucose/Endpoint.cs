@@ -51,7 +51,7 @@ internal static class Endpoint
         var from = request.From ?? to.AddDays(-7);
         var offsetMinutes = (int)to.Offset.TotalMinutes;
 
-        var aggregates = LoadAggregates(dailyInsightsRepository, userId, from, to);
+        var aggregates = DailyInsightRange.LoadAggregates(dailyInsightsRepository, userId, from, to);
         var sums = new double[24];
         var counts = new int[24];
 
@@ -67,32 +67,15 @@ internal static class Endpoint
         return TypedResults.Ok(response);
     }
 
-    private static List<DailyInsight> LoadAggregates(
-        IRepository<DailyInsight> dailyInsightsRepository, Guid userId, DateTimeOffset from, DateTimeOffset to)
-    {
-        var bounds = DailyInsightRange.GetFullUtcDayBounds(from, to);
-        if (bounds is null)
-        {
-            return [];
-        }
-
-        var (firstDay, lastDay) = bounds.Value;
-        return dailyInsightsRepository
-            .GetAll(new FindOptions { IsAsNoTracking = true })
-            .Where(d => d.UserId == userId && d.DateUtc >= firstDay && d.DateUtc <= lastDay)
-            .OrderBy(d => d.DateUtc)
-            .ToList();
-    }
-
     private static void AccumulateAggregates(
         List<DailyInsight> aggregates, int offsetHours, double[] sums, int[] counts)
     {
         // shortcut: shifts UTC hourly buckets by whole hours (sub-hour offsets like +05:30 round to nearest hour for aggregated days)
         foreach (var bucket in aggregates.SelectMany(d => DailyInsightCalculator.ParseHourlyBuckets(d.HourlyBucketsJson)))
         {
-            var localHour = ((bucket.H + offsetHours) % 24 + 24) % 24;
-            sums[localHour] += bucket.S;
-            counts[localHour] += bucket.C;
+            var localHour = ((bucket.Hour + offsetHours) % 24 + 24) % 24;
+            sums[localHour] += bucket.Sum;
+            counts[localHour] += bucket.Count;
         }
     }
 

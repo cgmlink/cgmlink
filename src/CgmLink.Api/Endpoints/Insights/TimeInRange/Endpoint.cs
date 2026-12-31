@@ -101,7 +101,7 @@ internal static class Endpoint
             return TypedResults.ValidationProblem(validationResult.ToDictionary());
         }
 
-        var aggregates = LoadAggregates(dailyInsightsRepository, userId, from, to);
+        var aggregates = DailyInsightRange.LoadAggregates(dailyInsightsRepository, userId, from, to);
         var results = aggregates.Count == 0
             ? QueryRawRanges(rangeRepository, userId, from, to)
             : CombineRanges(rangeRepository, userId, from, to, aggregates);
@@ -112,23 +112,6 @@ internal static class Endpoint
             From = from,
             Ranges = results
         });
-    }
-
-    private static List<DailyInsight> LoadAggregates(
-        IRepository<DailyInsight> dailyInsightsRepository, Guid userId, DateTimeOffset from, DateTimeOffset to)
-    {
-        var bounds = DailyInsightRange.GetFullUtcDayBounds(from, to);
-        if (bounds is null)
-        {
-            return [];
-        }
-
-        var (firstDay, lastDay) = bounds.Value;
-        return dailyInsightsRepository
-            .GetAll(new FindOptions { IsAsNoTracking = true })
-            .Where(d => d.UserId == userId && d.DateUtc >= firstDay && d.DateUtc <= lastDay)
-            .OrderBy(d => d.DateUtc)
-            .ToList();
     }
 
     private static List<GlucoseRange> QueryRawRanges(

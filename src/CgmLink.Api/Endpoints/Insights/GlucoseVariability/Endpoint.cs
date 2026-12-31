@@ -48,7 +48,7 @@ internal static class Endpoint
         var to = request.To ?? DateTimeOffset.UtcNow;
         var from = request.From ?? to.AddDays(-7);
 
-        var aggregates = LoadAggregates(dailyInsightsRepository, userId, from, to);
+        var aggregates = DailyInsightRange.LoadAggregates(dailyInsightsRepository, userId, from, to);
         var (mean, standardDeviation) = aggregates.Count == 0
             ? ComputeRawStats(repository, userId, from, to)
             : ComputeCombinedStats(repository, userId, from, to, aggregates);
@@ -62,23 +62,6 @@ internal static class Endpoint
             StandardDeviation = standardDeviation,
             CoefficientOfVariation = coefficientOfVariation
         });
-    }
-
-    private static List<DailyInsight> LoadAggregates(
-        IRepository<DailyInsight> dailyInsightsRepository, Guid userId, DateTimeOffset from, DateTimeOffset to)
-    {
-        var bounds = DailyInsightRange.GetFullUtcDayBounds(from, to);
-        if (bounds is null)
-        {
-            return [];
-        }
-
-        var (firstDay, lastDay) = bounds.Value;
-        return dailyInsightsRepository
-            .GetAll(new FindOptions { IsAsNoTracking = true })
-            .Where(d => d.UserId == userId && d.DateUtc >= firstDay && d.DateUtc <= lastDay)
-            .OrderBy(d => d.DateUtc)
-            .ToList();
     }
 
     private static (double Mean, double StandardDeviation) ComputeRawStats(
